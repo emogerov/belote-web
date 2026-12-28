@@ -150,51 +150,63 @@ function makeCardFaceTexture(card, contract) {
   const key = `${card.id}_${trump ? 'T' : 'N'}`;
   if (cardFaceCache.has(key)) return cardFaceCache.get(key);
 
+  // High-res 512x720 Jumbo-Index card face for crystal-clear mobile readability on the 3D table
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 360;
+  canvas.width = 512;
+  canvas.height = 720;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = trump ? '#fffdf0' : '#fdfcf7';
-  ctx.fillRect(0, 0, 256, 360);
+  // Crisp bright card stock
+  ctx.fillStyle = trump ? '#fffbeb' : '#ffffff';
+  ctx.fillRect(0, 0, 512, 720);
 
-  ctx.strokeStyle = trump ? '#eab308' : '#d6d1c4';
-  ctx.lineWidth = trump ? 10 : 6;
-  ctx.strokeRect(5, 5, 246, 350);
+  // High-contrast outer border so cards stand out clearly from the oak table and each other
+  ctx.strokeStyle = trump ? '#d97706' : '#64748b';
+  ctx.lineWidth = trump ? 22 : 12;
+  ctx.strokeRect(11, 11, 490, 698);
+
+  if (trump) {
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(26, 26, 460, 668);
+  }
 
   const isRed = SUIT_COLORS[card.suit] === 'red';
-  const color = isRed ? '#c92a2a' : '#181c24';
+  const color = isRed ? '#c81e1e' : '#111827';
   const sym = SUIT_SYMBOLS[card.suit];
 
+  // Jumbo top-left rank + suit (immediately readable even at a quick glance on phone!)
   ctx.fillStyle = color;
-  ctx.font = '900 54px "Segoe UI", Arial, sans-serif';
+  ctx.font = card.rank === '10' ? '900 142px "Segoe UI", Arial, sans-serif' : '900 156px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(card.rank, 20, 18);
-  ctx.font = '48px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(sym, 22, 74);
+  ctx.fillText(card.rank, 34, 28);
 
-  // Center giant suit pip
-  ctx.font = '132px "Segoe UI", Arial, sans-serif';
+  ctx.font = '126px "Segoe UI", Arial, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(sym, 476, 36);
+
+  // Giant bold center suit emblem
+  ctx.font = '276px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(sym, 128, 186);
+  ctx.fillText(sym, 256, 422);
 
   // Bottom-right upside-down corner
   ctx.save();
-  ctx.translate(256, 360);
+  ctx.translate(512, 720);
   ctx.rotate(Math.PI);
-  ctx.font = '900 54px "Segoe UI", Arial, sans-serif';
+  ctx.font = card.rank === '10' ? '900 94px "Segoe UI", Arial, sans-serif' : '900 104px "Segoe UI", Arial, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.fillText(card.rank, 20, 18);
-  ctx.font = '48px "Segoe UI", Arial, sans-serif';
-  ctx.fillText(sym, 22, 74);
+  ctx.fillText(card.rank, 34, 28);
+  ctx.font = '86px "Segoe UI", Arial, sans-serif';
+  ctx.fillText(sym, 38, 128);
   ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   cardFaceCache.set(key, tex);
   return tex;
 }
@@ -1935,24 +1947,32 @@ export class BeloteScene3D {
 
   spawnPlayedCard3D(rel, absSeat, card, contract, stackIndex) {
     const faceTex = makeCardFaceTexture(card, contract);
-    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf5f3ec });
-    const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.35 });
-    const backMat = new THREE.MeshStandardMaterial({ map: this.cardBackTex, roughness: 0.4 });
-    const geo = new THREE.BoxGeometry(0.24, 0.006, 0.33);
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: faceTex,
+      emissive: 0xffffff,
+      emissiveMap: faceTex,
+      emissiveIntensity: 0.24,
+      roughness: 0.65,
+      metalness: 0.0,
+    });
+    const backMat = new THREE.MeshStandardMaterial({ map: this.cardBackTex, roughness: 0.45 });
+    const geo = new THREE.BoxGeometry(0.32, 0.008, 0.44);
     const mesh = new THREE.Mesh(geo, [edgeMat, edgeMat, faceMat, backMat, edgeMat, edgeMat]);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
 
     const landingOffsets = [
-      new THREE.Vector3(0.02, 0.568 + stackIndex * 0.008, 0.17), // rel 0 (bottom)
-      new THREE.Vector3(0.26, 0.568 + stackIndex * 0.008, -0.02), // rel 1 (right)
-      new THREE.Vector3(-0.02, 0.568 + stackIndex * 0.008, -0.17), // rel 2 (top)
-      new THREE.Vector3(-0.24, 0.568 + stackIndex * 0.008, 0.03), // rel 3 (left)
+      new THREE.Vector3(0.0, 0.602 + stackIndex * 0.011, 0.24), // rel 0 (bottom)
+      new THREE.Vector3(0.34, 0.602 + stackIndex * 0.011, 0.02), // rel 1 (right)
+      new THREE.Vector3(0.0, 0.602 + stackIndex * 0.011, -0.2), // rel 2 (top)
+      new THREE.Vector3(-0.34, 0.602 + stackIndex * 0.011, 0.02), // rel 3 (left)
     ];
 
     const start = this.getSeatHandOrigin(rel);
     const end = landingOffsets[rel].clone();
-    const targetRotY = (Math.random() - 0.5) * 0.24;
+    const targetRotX = 0.16; // Subtle ~9° tilt toward player for effortless readability!
+    const targetRotY = (Math.random() - 0.5) * 0.14;
 
     mesh.position.copy(start);
     this.scene.add(mesh);
@@ -1982,11 +2002,12 @@ export class BeloteScene3D {
         const ease = 1 - Math.pow(1 - t, 3);
         mesh.position.lerpVectors(start, end, ease);
         mesh.position.y += Math.sin(t * Math.PI) * 0.19;
+        mesh.rotation.x = ease * targetRotX;
         mesh.rotation.y = targetRotY + (1 - ease) * 0.8;
       },
       done: () => {
         mesh.position.copy(end);
-        mesh.rotation.set(0, targetRotY, 0);
+        mesh.rotation.set(targetRotX, targetRotY, 0);
       },
     });
   }
