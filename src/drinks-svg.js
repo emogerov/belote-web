@@ -265,3 +265,48 @@ export function renderChipsSVG() {
     </svg>
   `;
 }
+
+/**
+ * Clean realistic SVG icons for cigarette, cigar, joint, or none.
+ */
+export function renderSmokeSVG(smokeId, sizeClass = 'icon') {
+  if (smokeId === 'cigar') {
+    return `
+      <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 44 28" aria-hidden="true">
+        <path d="M32 10 Q34 5 31 2 M36 9 Q39 5 37 2" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+        <rect x="4" y="13" width="31" height="8" rx="3.5" fill="#7c3f1d" stroke="#451a03" stroke-width="1.2" />
+        <rect x="14" y="13" width="5" height="8" fill="#d97706" />
+        <rect x="33" y="13.5" width="4.5" height="7" rx="1.5" fill="#a8a29e" />
+        <rect x="36.5" y="14" width="2.2" height="6" rx="1" fill="#f97316" />
+      </svg>
+    `;
+  }
+  if (smokeId === 'joint') {
+    return `
+      <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 44 28" aria-hidden="true">
+        <path d="M34 9 Q36 5 33 2 M38 10 Q41 6 39 3" fill="none" stroke="#a7f3d0" stroke-width="1.5" stroke-linecap="round" opacity="0.8" />
+        <polygon points="4,16 12,15.2 35,12.5 36,19.5 12,18.8 4,18" fill="#f5f0e1" stroke="#b5aa93" stroke-width="1.1" />
+        <polygon points="4,16 11,15.3 11,18.7 4,18" fill="#d6c5a3" />
+        <rect x="35" y="13.3" width="3" height="5.4" rx="1" fill="#78716c" />
+        <rect x="37" y="13.8" width="2" height="4.4" rx="0.8" fill="#ea580c" />
+      </svg>
+    `;
+  }
+  if (smokeId === 'cigarette') {
+    return `
+      <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 44 28" aria-hidden="true">
+        <path d="M35 10 Q37 6 34 3" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+        <rect x="4" y="14.5" width="11" height="5.5" rx="1.2" fill="#d98b3a" stroke="#9a5c1d" stroke-width="0.9" />
+        <rect x="15" y="14.5" width="20" height="5.5" fill="#fafaf9" stroke="#cbd5e1" stroke-width="0.9" />
+        <rect x="35" y="14.7" width="3" height="5.1" rx="0.8" fill="#94a3b8" />
+        <rect x="37" y="15" width="1.8" height="4.5" rx="0.6" fill="#ef4444" />
+      </svg>
+    `;
+  }
+  return `
+    <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 28 28" aria-hidden="true">
+      <circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="1.8" opacity="0.55" />
+      <line x1="8" y1="8" x2="20" y2="20" stroke="currentColor" stroke-width="1.8" opacity="0.55" />
+    </svg>
+  `;
+}

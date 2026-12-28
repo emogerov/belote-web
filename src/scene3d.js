@@ -5,6 +5,7 @@ import {
   FIFTH_GUY_AVATAR,
   SUIT_SYMBOLS,
   SUIT_COLORS,
+  CONTRACT_LABELS_BG,
   CONTRACT_SHORT_BG,
 } from './constants.js';
 import { isTrumpSuit } from './rules.js';
@@ -198,59 +199,59 @@ function makeCardFaceTexture(card, contract) {
   return tex;
 }
 
-/* ==================== HANDWRITTEN NOTEBOOK CANVAS ==================== */
+/* ==================== HANDWRITTEN NOTEBOOK CANVAS (HIGH-RES) ==================== */
 class ScoreNotebookCanvas {
   constructor() {
     this.canvas = document.createElement('canvas');
-    this.canvas.width = 512;
-    this.canvas.height = 640;
+    this.canvas.width = 640;
+    this.canvas.height = 840;
     this.ctx = this.canvas.getContext('2d');
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = 4;
+    this.texture.anisotropy = 8;
     this.draw([], [0, 0], 0);
   }
 
-  draw(roundHistory = [], scores = [0, 0], myTeam = 0, highlightLast = false) {
+  draw(roundHistory = [], scores = [0, 0], myTeam = 0, highlightLast = false, meta = null) {
     const ctx = this.ctx;
-    const W = 512;
-    const H = 640;
+    const W = 640;
+    const H = 840;
 
-    // Warm white paper sheet
-    ctx.fillStyle = '#faf8f2';
+    // Warm cream cotton paper
+    ctx.fillStyle = '#faf6ec';
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle paper lined grid
-    ctx.strokeStyle = 'rgba(148, 178, 214, 0.32)';
+    // Subtle paper ruled lines
+    ctx.strokeStyle = 'rgba(130, 165, 210, 0.28)';
     ctx.lineWidth = 1.5;
-    for (let y = 80; y < H - 30; y += 44) {
+    for (let y = 104; y < H - 40; y += 52) {
       ctx.beginPath();
-      ctx.moveTo(26, y);
-      ctx.lineTo(W - 26, y);
+      ctx.moveTo(32, y);
+      ctx.lineTo(W - 32, y);
       ctx.stroke();
     }
 
-    // Classic Belote T-cross drawn in blue ballpoint pen!
+    // Classic Belote T-cross drawn in royal blue ballpoint pen
     ctx.strokeStyle = '#1d4ed8';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 4.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(40, 108);
-    ctx.lineTo(W - 40, 104);
-    ctx.moveTo(W / 2, 42);
-    ctx.lineTo(W / 2 - 4, H - 56);
+    ctx.moveTo(42, 114);
+    ctx.lineTo(W - 42, 110);
+    ctx.moveTo(W / 2, 36);
+    ctx.lineTo(W / 2 - 3, 560);
     ctx.stroke();
 
     // Column headers: "Ние" | "Вие"
-    ctx.fillStyle = '#1e40af';
-    ctx.font = 'italic 700 44px "Segoe Script", "Comic Sans MS", cursive, sans-serif';
+    ctx.fillStyle = '#1e3a8a';
+    ctx.font = 'italic 800 50px "Segoe Script", "Comic Sans MS", Georgia, serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Ние', W * 0.25, 86);
-    ctx.fillText('Вие', W * 0.75, 86);
+    ctx.fillText('Ние', W * 0.25, 90);
+    ctx.fillText('Вие', W * 0.75, 90);
 
     const oppTeam = 1 - myTeam;
-    const visibleRounds = (roundHistory || []).slice(-10);
-    let y = 152;
+    const visibleRounds = (roundHistory || []).slice(-7);
+    let y = 166;
 
     for (let i = 0; i < visibleRounds.length; i++) {
       const r = visibleRounds[i];
@@ -261,46 +262,125 @@ class ScoreNotebookCanvas {
       const themTot = r.scoresAfter?.[oppTeam] ?? scores[oppTeam];
 
       if (highlightLast && isLatest) {
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.25)';
-        ctx.fillRect(34, y - 30, W - 68, 40);
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)';
+        ctx.fillRect(36, y - 34, W - 72, 46);
       }
 
       ctx.fillStyle = isLatest ? '#1d4ed8' : '#1e3a8a';
-      ctx.font = `${isLatest ? '700' : '600'} 30px "Segoe Script", "Comic Sans MS", cursive, sans-serif`;
-
+      ctx.font = `${isLatest ? '800' : '600'} 34px "Segoe Script", "Comic Sans MS", Georgia, serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(usAdd > 0 ? `+${usAdd} → ${usTot}` : `— (${usTot})`, W * 0.25, y);
-      ctx.fillText(themAdd > 0 ? `+${themAdd} → ${themTot}` : `— (${themTot})`, W * 0.75, y);
+      ctx.fillText(usAdd > 0 ? `+${usAdd} (${usTot})` : `— (${usTot})`, W * 0.25, y);
+      ctx.fillText(themAdd > 0 ? `+${themAdd} (${themTot})` : `— (${themTot})`, W * 0.75, y);
 
-      // Tiny contract margin note
-      ctx.fillStyle = '#475569';
-      ctx.font = '600 18px sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '700 20px "Segoe UI", sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(CONTRACT_SHORT_BG[r.contract] || '', 26, y - 4);
 
-      y += 44;
+      y += 52;
     }
 
-    // Current bold total underlined at bottom
-    const totalY = Math.min(H - 68, Math.max(y + 18, 220));
+    // Bold underlined grand total
+    const totalY = 548;
     ctx.strokeStyle = '#1d4ed8';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(54, totalY - 34);
-    ctx.lineTo(W - 54, totalY - 34);
+    ctx.moveTo(52, totalY - 50);
+    ctx.lineTo(W - 52, totalY - 50);
     ctx.stroke();
 
     ctx.fillStyle = '#1e3a8a';
-    ctx.font = '800 42px "Segoe Script", "Comic Sans MS", cursive, sans-serif';
+    ctx.font = '800 58px "Segoe Script", "Comic Sans MS", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.fillText(`${scores[myTeam]}`, W * 0.25, totalY + 6);
     ctx.fillText(`${scores[oppTeam]}`, W * 0.75, totalY + 6);
 
-    // Metallic paperclip at bottom right (like Photo 2!)
+    // Rich bottom round details directly on the notebook sheet (so no modal is needed!)
+    const lastRound = visibleRounds[visibleRounds.length - 1];
+    if (lastRound) {
+      ctx.strokeStyle = 'rgba(29, 78, 216, 0.35)';
+      ctx.setLineDash([7, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(44, 588);
+      ctx.lineTo(W - 44, 588);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const bidderName = meta?.seats?.[lastRound.contractBidder]?.name || '';
+      const bidderTeamTxt = lastRound.contractTeam === myTeam ? 'Ние' : 'Вие';
+      const multTxt =
+        lastRound.multiplier === 4 ? ' ×4' : lastRound.multiplier === 2 ? ' ×2' : '';
+
+      ctx.fillStyle = '#1f2937';
+      ctx.font = '700 25px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        `Раздаване #${lastRound.roundNumber} · ${CONTRACT_LABELS_BG[lastRound.contract] || ''}${multTxt} (${bidderName} – ${bidderTeamTxt})`,
+        W / 2,
+        632
+      );
+
+      const usRaw = lastRound.rawTotal?.[myTeam] ?? 0;
+      const themRaw = lastRound.rawTotal?.[oppTeam] ?? 0;
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 23px "Segoe UI", sans-serif';
+      ctx.fillText(
+        `Ние: ${lastRound.tricksWon?.[myTeam] ?? 0} ръце (${usRaw} т.)   |   Вие: ${lastRound.tricksWon?.[oppTeam] ?? 0} ръце (${themRaw} т.)`,
+        W / 2,
+        672
+      );
+
+      // Extra line for Belote / Declarations if any
+      const extras = [];
+      const declSum = (lastRound.declPts?.[0] || 0) + (lastRound.declPts?.[1] || 0);
+      const beloteSum = (lastRound.belotePts?.[0] || 0) + (lastRound.belotePts?.[1] || 0);
+      if (declSum > 0) extras.push(`Премии: ${lastRound.declPts[myTeam]}/${lastRound.declPts[oppTeam]}`);
+      if (beloteSum > 0) extras.push(`Белот: ${lastRound.belotePts[myTeam]}/${lastRound.belotePts[oppTeam]}`);
+      if (extras.length > 0) {
+        ctx.fillStyle = '#92400e';
+        ctx.font = '700 22px "Segoe UI", sans-serif';
+        ctx.fillText(extras.join('  ·  '), W / 2, 710);
+      }
+
+      // Handwritten outcome stamp!
+      let stamp = '';
+      let stampColor = '#1e5b3a';
+      if (meta?.matchWinner !== null && meta?.matchWinner !== undefined) {
+        stamp = meta.matchWinner === myTeam ? 'ПОБЕДА В МАЧА!' : 'КРАЙ НА МАЧА';
+        stampColor = meta.matchWinner === myTeam ? '#15803d' : '#b91c1c';
+      } else if (lastRound.isValat) {
+        stamp = lastRound.valatTeam === myTeam ? 'ВАЛАТ ЗА НИЕ! (+90)' : 'ВАЛАТ ЗА ВИЕ! (+90)';
+        stampColor = lastRound.valatTeam === myTeam ? '#b45309' : '#b91c1c';
+      } else if (lastRound.outcome === 'vatre') {
+        stamp = lastRound.contractTeam === myTeam ? 'ВЪТРЕ!' : 'ПРОТИВНИЦИТЕ СА ВЪТРЕ!';
+        stampColor = lastRound.contractTeam === myTeam ? '#b91c1c' : '#15803d';
+      } else if (lastRound.outcome === 'hanging') {
+        stamp = `ВИСЯЩА (+${lastRound.newHangingPoints})`;
+        stampColor = '#b45309';
+      } else {
+        stamp = 'ИЗКАРАНА ИГРА';
+        stampColor = '#1e5b3a';
+      }
+
+      ctx.save();
+      ctx.translate(W / 2, 768);
+      ctx.rotate(-0.03);
+      ctx.strokeStyle = stampColor;
+      ctx.lineWidth = 3.5;
+      ctx.strokeRect(-210, -28, 420, 48);
+      ctx.fillStyle = stampColor;
+      ctx.font = '900 27px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(stamp, 0, 6);
+      ctx.restore();
+    }
+
+    // Metallic paperclip at bottom right
     ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.roundRect(W - 110, H - 52, 66, 22, 11);
+    ctx.roundRect(W - 116, H - 46, 72, 22, 11);
     ctx.stroke();
 
     this.texture.needsUpdate = true;
@@ -554,26 +634,26 @@ function buildCharacter3D(avatarCfg, cardBackTex, options = {}) {
   nose.position.set(0, -0.01, 0.16);
   headGroup.add(nose);
 
-  // Expressive Eyes (white sclera + dark iris + white catchlight!)
+  // Expressive Eyes (balanced natural proportions!)
   const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
   const irisMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15 });
   const eyesGroup = new THREE.Group();
   headGroup.add(eyesGroup);
 
-  for (const ex of [-0.056, 0.056]) {
-    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), whiteMat);
-    sclera.scale.set(1.05, 0.88, 0.55);
-    sclera.position.set(ex, 0.022, 0.145);
+  for (const ex of [-0.054, 0.054]) {
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.021, 12, 12), whiteMat);
+    sclera.scale.set(1.02, 0.84, 0.45);
+    sclera.position.set(ex, 0.022, 0.148);
 
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.015, 10, 10), irisMat);
-    iris.scale.set(1, 1, 0.55);
-    iris.position.set(ex, 0.022, 0.156);
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 10), irisMat);
+    iris.scale.set(1, 1, 0.48);
+    iris.position.set(ex, 0.022, 0.157);
 
-    const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 6), whiteMat);
-    catchlight.position.set(ex + 0.005, 0.028, 0.163);
+    const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.0042, 6, 6), whiteMat);
+    catchlight.position.set(ex + 0.004, 0.027, 0.163);
 
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.012, 0.012), hairMat);
-    brow.position.set(ex, 0.058, 0.152);
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.011, 0.011), hairMat);
+    brow.position.set(ex, 0.055, 0.152);
     brow.rotation.z = ex < 0 ? 0.06 : -0.06;
 
     eyesGroup.add(sclera, iris, catchlight, brow);
@@ -599,48 +679,44 @@ function buildCharacter3D(avatarCfg, cardBackTex, options = {}) {
     headGroup.add(stacheL, stacheR);
   }
   if (av.facialHair === 'stubble') {
+    // Clean subtle jaw shadow without z-fighting on the face!
     const stubMat = new THREE.MeshStandardMaterial({
       color: hairColor,
       transparent: true,
-      opacity: 0.28,
-      roughness: 0.9,
+      opacity: 0.22,
+      roughness: 0.95,
     });
-    const jaw = new THREE.Mesh(
-      new THREE.SphereGeometry(0.164, 18, 12, 0, Math.PI * 2, Math.PI * 0.58, Math.PI * 0.42),
-      stubMat
-    );
-    jaw.scale.set(0.93, 1.06, 0.97);
-    headGroup.add(jaw);
+    const chin = new THREE.Mesh(new THREE.SphereGeometry(0.11, 14, 10), stubMat);
+    chin.scale.set(1.1, 0.55, 0.72);
+    chin.position.set(0, -0.105, 0.088);
+    headGroup.add(chin);
   } else if (av.facialHair === 'beard') {
-    const beard = new THREE.Mesh(
-      new THREE.SphereGeometry(0.169, 18, 12, -Math.PI * 0.1, Math.PI * 1.2, Math.PI * 0.56, Math.PI * 0.44),
-      hairMat
-    );
-    beard.rotation.y = Math.PI * 0.4;
-    beard.scale.set(0.95, 1.07, 1.0);
+    const beard = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 12), hairMat);
+    beard.scale.set(1.04, 0.72, 0.8);
+    beard.position.set(0, -0.105, 0.072);
     headGroup.add(beard);
   }
 
-  // Sculpted Multi-Part Hairstyles
+  // Sculpted Multi-Part Hairstyles (lifted cleanly above forehead & eyes!)
   if (av.hairStyle === 'short') {
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.172, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
-    crown.scale.set(0.95, 1.06, 0.98);
-    crown.position.y = 0.018;
-    const sweep = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.14), hairMat);
-    sweep.position.set(0.015, 0.145, 0.05);
-    sweep.rotation.z = -0.1;
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.172, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.43), hairMat);
+    crown.scale.set(0.95, 1.04, 0.98);
+    crown.position.set(0, 0.042, -0.02);
+    const sweep = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.045, 0.13), hairMat);
+    sweep.position.set(0.015, 0.16, 0.035);
+    sweep.rotation.z = -0.09;
     headGroup.add(crown, sweep);
   } else if (av.hairStyle === 'tousled') {
     // Signature side-swept messy top with shorter tapered sides (like the 5th guy!)
-    const baseCap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
-    baseCap.scale.set(0.94, 1.05, 0.98);
-    baseCap.position.y = 0.022;
+    const baseCap = new THREE.Mesh(new THREE.SphereGeometry(0.17, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.43), hairMat);
+    baseCap.scale.set(0.94, 1.04, 0.98);
+    baseCap.position.set(0, 0.042, -0.02);
     headGroup.add(baseCap);
     const tufts = [
-      [-0.04, 0.165, 0.06, 0.11, 0.052, 0.12, -0.15, 0.2, 0.25],
-      [0.045, 0.17, 0.07, 0.12, 0.055, 0.11, 0.1, -0.25, -0.18],
-      [0.0, 0.18, -0.02, 0.15, 0.05, 0.14, 0, 0, 0.08],
-      [0.09, 0.145, 0.04, 0.08, 0.045, 0.1, 0.2, 0.1, -0.35],
+      [-0.04, 0.175, 0.045, 0.11, 0.052, 0.12, -0.15, 0.2, 0.25],
+      [0.045, 0.18, 0.055, 0.12, 0.055, 0.11, 0.1, -0.25, -0.18],
+      [0.0, 0.188, -0.02, 0.15, 0.05, 0.14, 0, 0, 0.08],
+      [0.09, 0.155, 0.03, 0.08, 0.045, 0.1, 0.2, 0.1, -0.35],
     ];
     for (const [x, y, z, w, h, d, rx, ry, rz] of tufts) {
       const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), hairMat);
@@ -650,9 +726,9 @@ function buildCharacter3D(avatarCfg, cardBackTex, options = {}) {
       headGroup.add(tuft);
     }
   } else if (av.hairStyle === 'long') {
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.176, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
-    crown.scale.set(0.97, 1.06, 1.0);
-    crown.position.y = 0.02;
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.176, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.45), hairMat);
+    crown.scale.set(0.97, 1.04, 1.0);
+    crown.position.set(0, 0.04, -0.02);
     const back = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.2, 0.38, 16, 1, false, Math.PI * 0.55, Math.PI * 1.9), hairMat);
     back.position.set(0, -0.14, -0.03);
     const lockL = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.24, 6, 10), hairMat);
@@ -661,9 +737,9 @@ function buildCharacter3D(avatarCfg, cardBackTex, options = {}) {
     lockR.position.x = 0.145;
     headGroup.add(crown, back, lockL, lockR);
   } else if (av.hairStyle === 'ponytail') {
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.174, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    crown.scale.set(0.95, 1.06, 0.99);
-    crown.position.y = 0.02;
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.174, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.45), hairMat);
+    crown.scale.set(0.95, 1.04, 0.99);
+    crown.position.set(0, 0.04, -0.02);
     const tie = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.012, 8, 12), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
     tie.position.set(0, 0.03, -0.165);
     const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.22, 6, 12), hairMat);
@@ -805,6 +881,70 @@ function buildCharacter3D(avatarCfg, cardBackTex, options = {}) {
   return root;
 }
 
+/* ==================== 3D SMOKE PROP (CIGARETTE / CIGAR / JOINT + ASHTRAY) ==================== */
+function build3DSmokeProp(smokeId) {
+  if (!smokeId || smokeId === 'none') return null;
+  const grp = new THREE.Group();
+
+  // Small dark ceramic ashtray
+  const tray = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.048, 0.018, 18),
+    new THREE.MeshStandardMaterial({ color: 0x2c3038, roughness: 0.35, metalness: 0.15 })
+  );
+  tray.position.y = 0.009;
+  grp.add(tray);
+
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  let stick;
+  if (smokeId === 'cigar') {
+    stick = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.011, 0.011, 0.13, 12),
+      new THREE.MeshStandardMaterial({ color: 0x6b3416, roughness: 0.8 })
+    );
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0116, 0.0116, 0.018, 12),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.5, roughness: 0.3 })
+    );
+    band.position.y = -0.02;
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.011, 0.014, 10), emberMat);
+    tip.position.y = 0.07;
+    stick.add(body, band, tip);
+  } else if (smokeId === 'joint') {
+    stick = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0095, 0.0055, 0.115, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf4efe0, roughness: 0.85 })
+    );
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.012, 10), emberMat);
+    tip.position.y = 0.062;
+    stick.add(body, tip);
+  } else {
+    // Cigarette
+    stick = new THREE.Group();
+    const filter = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0055, 0.0055, 0.032, 10),
+      new THREE.MeshStandardMaterial({ color: 0xd98b3a, roughness: 0.75 })
+    );
+    filter.position.y = -0.04;
+    const paper = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0055, 0.0055, 0.076, 10),
+      new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.85 })
+    );
+    paper.position.y = 0.014;
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0055, 0.009, 10), emberMat);
+    tip.position.y = 0.055;
+    stick.add(filter, paper, tip);
+  }
+
+  stick.rotation.z = Math.PI / 2 - 0.18;
+  stick.rotation.y = 0.4;
+  stick.position.set(0.01, 0.025, 0);
+  grp.add(stick);
+  grp.userData = { smokeId, emberMat };
+  return grp;
+}
+
 /* ==================== 3D SLIPPER (ЧЕХЪЛ) BUILDER ==================== */
 function buildSlipper3D() {
   const grp = new THREE.Group();
@@ -852,6 +992,7 @@ export class BeloteScene3D {
   constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
     this.onFifthGuyClicked = callbacks.onFifthGuyClicked || (() => {});
+    this.onNotebookClicked = callbacks.onNotebookClicked || (() => {});
     this.destroyed = false;
     this.clock = new THREE.Clock();
     this.raycaster = new THREE.Raycaster();
@@ -890,12 +1031,20 @@ export class BeloteScene3D {
     this.notebook = new ScoreNotebookCanvas();
     this.characters = [null, null, null, null]; // indexed by relative seat 0..3 (1,2,3 are visible seated)
     this.glasses = [null, null, null, null]; // 3D glasses on table for rel 0..3
+    this.smokes = [null, null, null, null]; // 3D ashtray+smoke on table for rel 0..3
     this.glassHomePositions = [
-      new THREE.Vector3(0.72, 0.562, 0.42), // rel 0 (You, front right like Photo 1/2!)
+      new THREE.Vector3(0.72, 0.562, 0.42), // rel 0 (You, front right)
       new THREE.Vector3(0.84, 0.562, -0.18), // rel 1 (Right)
       new THREE.Vector3(-0.34, 0.562, -0.44), // rel 2 (Top / Partner)
       new THREE.Vector3(-0.76, 0.562, -0.28), // rel 3 (Left / Scorekeeper)
     ];
+    this.smokeHomePositions = [
+      new THREE.Vector3(0.54, 0.562, 0.44),
+      new THREE.Vector3(0.84, 0.562, -0.32),
+      new THREE.Vector3(-0.18, 0.562, -0.46),
+      new THREE.Vector3(-0.76, 0.562, -0.42),
+    ];
+    this.smokeWisps = [];
 
     this.trickCards3D = []; // { rel, absSeat, cardId, mesh, baseY }
     this.pilePosUs = new THREE.Vector3(-0.34, 0.566, 0.42);
@@ -910,7 +1059,7 @@ export class BeloteScene3D {
     this.particles = [];
     this.playerRightArmFP = null; // First-person right arm for high-five!
     this.penMesh = null;
-    this.penHome = new THREE.Vector3(-0.56, 0.57, 0.08);
+    this.penHome = new THREE.Vector3(-0.52, 0.57, 0.14);
     this.scribbleUntil = 0;
     this.fifthGuy = null;
     this.fifthGuyHitTarget = new THREE.Vector3(1.2, 1.08, -2.22);
@@ -929,25 +1078,40 @@ export class BeloteScene3D {
       this.pointerOffset.x = nx;
       this.pointerOffset.y = ny;
 
-      // Subtle pointer cursor when hovering the 5th guy on the yellow chair!
-      if (this.fifthGuy && this.cameraMode === 'play') {
+      // Pointer cursor when hovering the 5th guy OR the 3D notebook on the table!
+      if (this.cameraMode === 'play' || this.cameraMode === 'notebook') {
         const rect = this.canvas.getBoundingClientRect();
         this.ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
         this.ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
         this.raycaster.setFromCamera(this.ndc, this.camera);
-        const hits = this.raycaster.intersectObject(this.fifthGuy, true);
-        this.canvas.style.cursor = hits.length > 0 ? 'crosshair' : 'default';
+        const nbHits = this.notebookMesh ? this.raycaster.intersectObject(this.notebookMesh, false) : [];
+        const fgHits = this.fifthGuy && this.cameraMode === 'play'
+          ? this.raycaster.intersectObject(this.fifthGuy, true)
+          : [];
+        if (fgHits.length > 0) this.canvas.style.cursor = 'crosshair';
+        else if (nbHits.length > 0) this.canvas.style.cursor = 'pointer';
+        else this.canvas.style.cursor = 'default';
       }
     };
     this.handleCanvasClick = (e) => {
-      if (!this.fifthGuy || this.cameraMode !== 'play') return;
       const rect = this.canvas.getBoundingClientRect();
       this.ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       this.ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
       this.raycaster.setFromCamera(this.ndc, this.camera);
-      const hits = this.raycaster.intersectObject(this.fifthGuy, true);
-      if (hits.length > 0) {
-        this.onFifthGuyClicked();
+
+      // Clicking the 3D paper notebook opens the full Scorebook (Тефтер)!
+      if (this.notebookMesh) {
+        const nbHits = this.raycaster.intersectObject(this.notebookMesh, false);
+        if (nbHits.length > 0) {
+          this.onNotebookClicked();
+          return;
+        }
+      }
+      if (this.fifthGuy && this.cameraMode === 'play') {
+        const hits = this.raycaster.intersectObject(this.fifthGuy, true);
+        if (hits.length > 0) {
+          this.onFifthGuyClicked();
+        }
       }
     };
     window.addEventListener('resize', this.handleResize);
@@ -1340,11 +1504,11 @@ export class BeloteScene3D {
 
   /* ==================== SYNC PLAYERS, AVATARS & DRINKS ==================== */
   syncSeats(seatsByRel, viewerSeat) {
-    // Seat positions for rel 1 (right), 2 (top), 3 (left)
+    // Seat positions for rel 1 (right), 2 (top on sofa), 3 (left)
     const transforms = {
-      1: { pos: [1.46, 0, -0.05], rotY: -Math.PI / 2 },
-      2: { pos: [0, 0, -1.04], rotY: 0 },
-      3: { pos: [-1.46, 0, 0.02], rotY: Math.PI / 2 },
+      1: { pos: [1.38, 0.08, -0.05], rotY: -Math.PI / 2 },
+      2: { pos: [0, 0.14, -1.04], rotY: 0 },
+      3: { pos: [-1.38, 0.08, 0.02], rotY: Math.PI / 2 },
     };
 
     for (let rel = 1; rel <= 3; rel++) {
@@ -1392,8 +1556,57 @@ export class BeloteScene3D {
     }
   }
 
-  updateNotebook(roundHistory, scores, myTeam, highlightLast = false) {
-    this.notebook.draw(roundHistory, scores, myTeam, highlightLast);
+  syncSmokes(smokesByRel) {
+    for (let rel = 0; rel < 4; rel++) {
+      const smokeId = smokesByRel[rel] || 'none';
+      const existing = this.smokes[rel];
+      if (existing && existing.userData.smokeId === smokeId) continue;
+      if (existing) {
+        this.scene.remove(existing);
+        this.smokes[rel] = null;
+      }
+      if (smokeId !== 'none') {
+        const prop = build3DSmokeProp(smokeId);
+        if (prop) {
+          prop.position.copy(this.smokeHomePositions[rel]);
+          this.smokes[rel] = prop;
+          this.scene.add(prop);
+        }
+      }
+    }
+  }
+
+  animatePuff(rel) {
+    const origin =
+      rel === 0
+        ? new THREE.Vector3(0.24, 1.38, 1.35)
+        : this.smokeHomePositions[rel].clone().add(new THREE.Vector3(0, 0.36, 0));
+    const geo = new THREE.SphereGeometry(0.045, 10, 10);
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe2e8f0,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const puff = new THREE.Mesh(geo, mat);
+      puff.position.copy(origin).add(
+        new THREE.Vector3((Math.random() - 0.5) * 0.08, i * 0.025, (Math.random() - 0.5) * 0.08)
+      );
+      this.scene.add(puff);
+      this.smokeWisps.push({
+        mesh: puff,
+        vx: (Math.random() - 0.5) * 0.14,
+        vy: 0.28 + Math.random() * 0.18,
+        vz: (Math.random() - 0.5) * 0.12,
+        life: -i * 0.06,
+        maxLife: 1.4,
+      });
+    }
+  }
+
+  updateNotebook(roundHistory, scores, myTeam, highlightLast = false, meta = null) {
+    this.notebook.draw(roundHistory, scores, myTeam, highlightLast, meta);
   }
 
   /* ==================== 3D ANIMATIONS ==================== */
@@ -1796,13 +2009,20 @@ export class BeloteScene3D {
     }
   }
 
-  zoomToNotebook(roundHistory, scores, myTeam) {
-    this.updateNotebook(roundHistory, scores, myTeam, true);
+  zoomToNotebook(roundHistory, scores, myTeam, meta = null) {
+    this.updateNotebook(roundHistory, scores, myTeam, true, meta);
     this.cameraMode = 'notebook';
-    // Zoom right in toward the scorekeeper (rel 3) and the handwritten notebook on the left!
-    this.camTargetPos.set(-0.62, 1.18, 0.74);
-    this.camTargetLook.set(-0.78, 0.56, 0.1);
-    this.scribbleUntil = performance.now() + 1400;
+
+    // Aim squarely & higher onto the 3D notebook so it fills the upper 72% of phone & desktop screens!
+    const isPortrait = this.camera.aspect < 0.85;
+    if (isPortrait) {
+      this.camTargetPos.set(-0.79, 1.22, 0.37);
+      this.camTargetLook.set(-0.79, 0.565, 0.18);
+    } else {
+      this.camTargetPos.set(-0.78, 1.08, 0.34);
+      this.camTargetLook.set(-0.78, 0.565, 0.15);
+    }
+    this.scribbleUntil = performance.now() + 1350;
 
     // Scorekeeper leans slightly over the notebook
     const writer = this.characters[3];
@@ -1958,6 +2178,28 @@ export class BeloteScene3D {
         this.scene.remove(pt.mesh);
         pt.mesh.material.dispose();
         this.particles.splice(i, 1);
+      }
+    }
+
+    // Advance rising 3D smoke wisps
+    for (let i = this.smokeWisps.length - 1; i >= 0; i--) {
+      const w = this.smokeWisps[i];
+      w.life += dt;
+      if (w.life < 0) {
+        w.mesh.visible = false;
+        continue;
+      }
+      w.mesh.visible = true;
+      w.mesh.position.x += w.vx * dt;
+      w.mesh.position.y += w.vy * dt;
+      w.mesh.position.z += w.vz * dt;
+      const p = w.life / w.maxLife;
+      w.mesh.scale.setScalar(1 + p * 2.4);
+      w.mesh.material.opacity = Math.max(0, 0.42 * (1 - p));
+      if (w.life >= w.maxLife) {
+        this.scene.remove(w.mesh);
+        w.mesh.material.dispose();
+        this.smokeWisps.splice(i, 1);
       }
     }
 

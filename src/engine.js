@@ -126,6 +126,7 @@ export class BeloteEngine {
       declarationsResolved: null,
       belotes: [], // { seat, suit }
       lastRoundResult: null,
+      readySeats: [],
       statusMessage: '',
       actionBubbles: [null, null, null, null], // transient per-seat bubble { text, tone, ts }
     };
@@ -133,11 +134,49 @@ export class BeloteEngine {
     this.startNextRound();
   }
 
+  markPlayerReady(seat, mode = 'next_round') {
+    const s = this.state;
+    if (!s) return false;
+    if (mode === 'next_round' && s.phase !== 'roundSummary') return false;
+    if (mode === 'rematch' && s.phase !== 'matchOver') return false;
+
+    if (!s.readySeats.includes(seat)) {
+      s.readySeats.push(seat);
+    }
+
+    const humanSeats = s.seats.filter((st) => !st.isBot).map((st) => st.seat);
+    const allReady = humanSeats.every((hs) => s.readySeats.includes(hs));
+
+    if (allReady) {
+      if (mode === 'next_round') {
+        this.startNextRound();
+      } else {
+        this.startMatch({
+          seats: s.seats,
+          botDifficulty: s.botDifficulty,
+          noEndOnValat: s.noEndOnValat,
+        });
+      }
+      return true;
+    }
+
+    this.emitState();
+    return false;
+  }
+
   setSeatAsBot(seat, botName) {
     if (!this.state || !this.state.seats[seat]) return;
     this.state.seats[seat].isBot = true;
     this.state.seats[seat].peerId = null;
     if (botName) this.state.seats[seat].name = botName;
+    // Check if remaining humans are already all ready!
+    if (this.state.phase === 'roundSummary' || this.state.phase === 'matchOver') {
+      const humanSeats = this.state.seats.filter((st) => !st.isBot).map((st) => st.seat);
+      if (humanSeats.length > 0 && humanSeats.every((hs) => this.state.readySeats.includes(hs))) {
+        if (this.state.phase === 'roundSummary') this.startNextRound();
+        return;
+      }
+    }
     this.emitState();
     this.maybeTriggerBot();
   }
@@ -196,6 +235,7 @@ export class BeloteEngine {
     s.declarationsResolved = null;
     s.belotes = [];
     s.lastRoundResult = null;
+    s.readySeats = [];
     s.phase = 'bidding';
     s.statusMessage = `Раздаване #${s.roundNumber} — Наддаване`;
     this.clearBubbles();
@@ -264,7 +304,13 @@ export class BeloteEngine {
       const multLabel =
         s.multiplier === 4 ? ' (Реконтра)' : s.multiplier === 2 ? ' (Контра)' : '';
       s.statusMessage = `Игра: ${CONTRACT_LABELS_BG[s.contract]}${multLabel}`;
-      this.onEvent({ type: 'contract_set', contract: s.contract, multiplier: s.multiplier });
+      this.onEvent({
+        type: 'contract_set',
+        seat: s.contractBidder,
+        name: s.seats[s.contractBidder]?.name || '',
+        contract: s.contract,
+        multiplier: s.multiplier,
+      });
 
       // Keep final bid bubbles briefly, then clear as play starts
       this.emitState();
@@ -309,7 +355,12 @@ export class BeloteEngine {
       }
       const text = decls.map((d) => d.label).join(' + ');
       this.setBubble(seat, text, 'gold');
-      this.onEvent({ type: 'declaration', seat, text });
+      this.onEvent({
+        type: 'declaration',
+        seat,
+        name: s.seats[seat]?.name || '',
+        text,
+      });
     }
     if (isFirstTrick) {
       s.availableDeclarations[seat] = [];
@@ -326,7 +377,12 @@ export class BeloteEngine {
     ) {
       s.belotes.push({ seat, suit: card.suit });
       this.setBubble(seat, `Белот! ${SUIT_SYMBOLS[card.suit]} (+20)`, 'gold');
-      this.onEvent({ type: 'belote', seat, suit: card.suit });
+      this.onEvent({
+        type: 'belote',
+        seat,
+        name: s.seats[seat]?.name || '',
+        suit: card.suit,
+      });
     }
 
     // 3) Remove card from hand & place on table
@@ -604,6 +660,8 @@ export class BeloteEngine {
       declarationsResolved: s.declarationsResolved,
       belotes: s.belotes,
       lastRoundResult: s.lastRoundResult,
+      readySeats: [...(s.readySeats || [])],
+      humanSeatCount: s.seats.filter((st) => !st.isBot).length,
       statusMessage: s.statusMessage,
       actionBubbles: s.actionBubbles,
     };

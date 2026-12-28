@@ -11,18 +11,19 @@ import {
   DEFAULT_USER_AVATAR,
   AVATAR_OPTIONS,
   DRINKS,
+  SMOKES,
   BANTER_CATEGORIES,
   PARTNER_REPLIES_PRAISE,
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=3';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=3';
-import { BeloteEngine } from './engine.js?v=3';
-import { MultiplayerManager } from './network.js?v=3';
-import { sound } from './sound.js?v=3';
-import { renderDrinkGlassSVG, renderChipsSVG } from './drinks-svg.js?v=3';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=3';
+} from './constants.js?v=4';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=4';
+import { BeloteEngine } from './engine.js?v=4';
+import { MultiplayerManager } from './network.js?v=4';
+import { sound } from './sound.js?v=4';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=4';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=4';
 import {
   loadMatchRecords,
   recordMatch,
@@ -33,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=3';
+} from './storage.js?v=4';
 
 const $ = (id) => document.getElementById(id);
 
@@ -47,6 +48,7 @@ const appState = {
   lastSeenRound: 0,
   activeLeaderboardTab: 'solo',
   myDrinkId: 'beer',
+  mySmokeId: 'none',
   myAvatar: { ...DEFAULT_USER_AVATAR },
   seatDrinks: [
     { drinkId: 'beer', level: 100 },
@@ -54,11 +56,13 @@ const appState = {
     { drinkId: 'whiskey', level: 100 },
     { drinkId: 'cocktail', level: 100 },
   ],
+  seatSmokes: ['none', 'none', 'none', 'none'],
   recentSipTimes: [],
   drunkLevel: 0,
   drunkDialogueFired: false,
   banterTimers: [null, null, null, null],
   fifthGuyBubbleTimer: null,
+  centerCalloutTimer: null,
   lastBanterAt: 0,
   lastSlipperAt: 0,
 };
@@ -73,9 +77,10 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=3');
+    const mod = await import('./scene3d.js?v=4');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
+      onNotebookClicked: () => openScoresheet(),
     });
     $('table-felt').classList.add('scene3d-active');
     if (appState.currentView) {
@@ -96,13 +101,16 @@ function syncScene3DFromView(view) {
   const oppTeam = 1 - myTeam;
   const seatsByRel = {};
   const drinksByRel = {};
+  const smokesByRel = {};
   for (let rel = 0; rel < 4; rel++) {
     const abs = (viewerSeat + rel) % 4;
     seatsByRel[rel] = view.seats[abs];
     drinksByRel[rel] = appState.seatDrinks[abs] || { drinkId: 'beer', level: 100 };
+    smokesByRel[rel] = appState.seatSmokes[abs] || 'none';
   }
   scene3d.syncSeats(seatsByRel, viewerSeat);
   scene3d.syncDrinks(drinksByRel);
+  scene3d.syncSmokes(smokesByRel);
   scene3d.syncTrickCards(
     view.currentTrick,
     viewerSeat,
@@ -113,9 +121,12 @@ function syncScene3DFromView(view) {
     view.tricksWonCount?.[oppTeam] || 0
   );
 
-  // Always keep the handwritten 3D notebook canvas strictly up to date!
+  // Always keep the high-res handwritten 3D notebook strictly up to date!
   const isEndView = view.phase === 'roundSummary' || view.phase === 'matchOver';
-  scene3d.updateNotebook(view.roundHistory, view.scores, myTeam, isEndView);
+  scene3d.updateNotebook(view.roundHistory, view.scores, myTeam, isEndView, {
+    seats: view.seats,
+    matchWinner: view.matchWinner,
+  });
   if (!isEndView && scene3d.cameraMode === 'notebook') {
     scene3d.resetCamera();
   }
@@ -172,6 +183,9 @@ const net = new MultiplayerManager({
   onDrinkEvent: (payload) => {
     handleIncomingDrinkEvent(payload);
   },
+  onSmokeEvent: (payload) => {
+    handleIncomingSmokeEvent(payload);
+  },
   onBanter: (payload) => {
     handleIncomingBanter(payload);
   },
@@ -218,6 +232,27 @@ function getPlayerName() {
   return name;
 }
 
+function showCenterCallout(subTitle, mainText, tone = 'gold', durationMs = 2600) {
+  const box = $('center-callout');
+  const sub = $('center-callout-sub');
+  const main = $('center-callout-main');
+  if (!box || !sub || !main) return;
+
+  if (appState.centerCalloutTimer) {
+    clearTimeout(appState.centerCalloutTimer);
+  }
+  sub.textContent = subTitle || '';
+  sub.classList.toggle('hidden', !subTitle);
+  main.textContent = mainText;
+  box.className = `center-callout tone-${tone}`;
+  void box.offsetWidth;
+
+  appState.centerCalloutTimer = setTimeout(() => {
+    box.classList.add('hidden');
+    appState.centerCalloutTimer = null;
+  }, durationMs);
+}
+
 function handleGameEventAudioAndToast(ev) {
   if (!ev) return;
   if (ev.type === 'deal') {
@@ -231,17 +266,28 @@ function handleGameEventAudioAndToast(ev) {
       scene3d.animateDeal(dealerRel);
     }
   } else if (ev.type === 'bid') sound.bid();
-  else if (ev.type === 'card_play') sound.cardPlay();
+  else if (ev.type === 'contract_set') {
+    const mult = ev.multiplier === 4 ? ' (Реконтра ×4)' : ev.multiplier === 2 ? ' (Контра ×2)' : '';
+    const who = ev.name || appState.currentView?.seats?.[ev.seat]?.name || 'Играч';
+    showCenterCallout(
+      `${who} обяви играта`,
+      `${CONTRACT_LABELS_BG[ev.contract] || ''}${mult}`,
+      ev.multiplier > 1 ? 'danger' : 'contract',
+      2400
+    );
+  } else if (ev.type === 'card_play') sound.cardPlay();
   else if (ev.type === 'trick_collect') {
     sound.trickCollect();
     maybeCasualTableSip();
     maybeRandomBotSlipperThrow();
   } else if (ev.type === 'belote') {
     sound.belote();
-    showToast('👑 Белот! (+20)');
+    const who = ev.name || appState.currentView?.seats?.[ev.seat]?.name || 'Играч';
+    showCenterCallout(`${who} обяви`, `Белот! ${SUIT_SYMBOLS[ev.suit] || ''} (+20)`, 'gold', 2700);
   } else if (ev.type === 'declaration') {
     sound.belote();
-    showToast(`✨ Премия: ${ev.text}`);
+    const who = ev.name || appState.currentView?.seats?.[ev.seat]?.name || 'Играч';
+    showCenterCallout(`${who} обяви премия`, ev.text, 'gold', 2800);
   } else if (ev.type === 'bot_comment') {
     setTimeout(() => {
       handleIncomingBanter({ seat: ev.seat, text: ev.text, kind: ev.kind || 'shout' });
@@ -253,7 +299,8 @@ function handleGameEventAudioAndToast(ev) {
       scene3d.zoomToNotebook(
         appState.currentView.roundHistory,
         appState.currentView.scores,
-        myTeam
+        myTeam,
+        { seats: appState.currentView.seats, matchWinner: null }
       );
     }
     if (appState.mode === 'solo' && engine?.state) {
@@ -277,17 +324,20 @@ function handleGameEventAudioAndToast(ev) {
       const weWon = ev.winner === myTeam;
       // 1) Celebratory 3D High-Five!
       scene3d.animateHighFive(weWon);
-      // 2) Then zoom smoothly to the scorekeeper writing the final match score in the notebook!
+      // 2) Then zoom squarely onto the handwritten notebook with the final match score!
       setTimeout(() => {
         if (scene3d && appState.currentView && appState.currentView.phase === 'matchOver') {
           sound.scribble();
           scene3d.zoomToNotebook(
             appState.currentView.roundHistory,
             appState.currentView.scores,
-            myTeam
+            myTeam,
+            { seats: appState.currentView.seats, matchWinner: ev.winner }
           );
+          $('table-felt').classList.add('notebook-focus-mode');
+          $('notebook-continue-bar').classList.remove('hidden');
         }
-      }, 1750);
+      }, 1650);
     }
     if (ev.matchRecord) {
       const mode = appState.mode === 'solo' ? 'solo' : 'online';
@@ -320,9 +370,11 @@ function initTableDrinks() {
   for (let s = 0; s < 4; s++) {
     if (s === mySeat) {
       appState.seatDrinks[s] = { drinkId: appState.myDrinkId, level: 100 };
+      appState.seatSmokes[s] = appState.mySmokeId;
     } else {
       const pick = others[(s + Math.floor(Math.random() * others.length)) % others.length] || DRINKS[0];
       appState.seatDrinks[s] = { drinkId: pick.id, level: 100 };
+      appState.seatSmokes[s] = 'none';
     }
   }
   appState.recentSipTimes = [];
@@ -330,6 +382,7 @@ function initTableDrinks() {
   appState.drunkDialogueFired = false;
   applyDrunkVisuals();
   renderMyCup();
+  renderMySmokeBtn();
   renderOpponentCups();
   if (scene3d && appState.currentView) {
     syncScene3DFromView(appState.currentView);
@@ -337,6 +390,73 @@ function initTableDrinks() {
 
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
     net.sendDrinkEvent({ action: 'select', drinkId: appState.myDrinkId, level: 100 });
+    net.sendSmokeEvent({ action: 'select', smokeId: appState.mySmokeId });
+  }
+}
+
+function selectMySmoke(smokeId) {
+  appState.mySmokeId = SMOKES.some((s) => s.id === smokeId) ? smokeId : 'none';
+  try {
+    localStorage.setItem('bgbelote_smoke', appState.mySmokeId);
+  } catch {}
+  const mySeat = getMyAbsSeat();
+  appState.seatSmokes[mySeat] = appState.mySmokeId;
+  renderSmokePicker();
+  renderMySmokeBtn();
+  if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendSmokeEvent({ action: 'select', smokeId: appState.mySmokeId });
+  }
+}
+
+function renderSmokePicker() {
+  const box = $('menu-smoke-picker');
+  if (!box) return;
+  box.innerHTML = '';
+  for (const s of SMOKES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `smoke-opt ${s.id === appState.mySmokeId ? 'active' : ''}`;
+    btn.innerHTML = `${renderSmokeSVG(s.id, 'icon')}<span>${s.name}</span>`;
+    btn.addEventListener('click', () => selectMySmoke(s.id));
+    box.appendChild(btn);
+  }
+}
+
+function renderMySmokeBtn() {
+  const btn = $('btn-puff-smoke');
+  const slot = $('my-smoke-slot');
+  if (!btn || !slot) return;
+  if (!appState.mySmokeId || appState.mySmokeId === 'none') {
+    btn.classList.add('hidden');
+    return;
+  }
+  const item = SMOKES.find((s) => s.id === appState.mySmokeId);
+  btn.title = item ? `Дръпни (${item.name})` : 'Дръпни';
+  slot.innerHTML = renderSmokeSVG(appState.mySmokeId, 'btn');
+  btn.classList.remove('hidden');
+}
+
+function takeMyPuff() {
+  if (!appState.mySmokeId || appState.mySmokeId === 'none') return;
+  sound.puff();
+  if (scene3d) scene3d.animatePuff(0);
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendSmokeEvent({ action: 'puff', smokeId: appState.mySmokeId });
+  }
+}
+
+function handleIncomingSmokeEvent(payload) {
+  if (!payload || typeof payload.seat !== 'number') return;
+  const viewerSeat = getMyAbsSeat();
+  if (payload.seat === viewerSeat) return;
+  if (payload.smokeId) {
+    appState.seatSmokes[payload.seat] = payload.smokeId;
+    if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
+  }
+  if (payload.action === 'puff' && scene3d) {
+    const rel = (payload.seat - viewerSeat + 4) % 4;
+    scene3d.animatePuff(rel);
   }
 }
 
@@ -371,6 +491,10 @@ function renderDrinkPickers() {
         if (closePopover) {
           $('table-drink-popover').classList.add('hidden');
   $('banter-popover').classList.add('hidden');
+  $('more-menu-popover').classList.add('hidden');
+  $('notebook-continue-bar').classList.add('hidden');
+  $('table-felt').classList.remove('notebook-focus-mode');
+  $('center-callout').classList.add('hidden');
   $('fifth-guy-bubble').classList.add('hidden');
   for (let rel = 0; rel < 4; rel++) {
     $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
@@ -399,16 +523,7 @@ function renderMyCup() {
 }
 
 function renderOpponentCups() {
-  const viewerSeat = getMyAbsSeat();
-  for (let rel = 1; rel < 4; rel++) {
-    const absSeat = (viewerSeat + rel) % 4;
-    const el = $(`drink-rel-${rel}`);
-    if (!el) continue;
-    const st = appState.seatDrinks[absSeat] || { drinkId: 'beer', level: 100 };
-    const drink = getDrinkById(st.drinkId);
-    el.title = drink.name;
-    el.innerHTML = renderDrinkGlassSVG(drink.id, st.level, 'sm');
-  }
+  // Opponents' real 3D glasses are rendered directly on the wooden table (no 2D badge clutter!)
 }
 
 function animateCupSip(rel) {
@@ -919,15 +1034,11 @@ function handleHostAction(seat, payload) {
     });
   } else if (payload.type === 'next_round') {
     if (engine.state && engine.state.phase === 'roundSummary') {
-      engine.startNextRound();
+      engine.markPlayerReady(seat, 'next_round');
     }
   } else if (payload.type === 'rematch') {
     if (engine.state && engine.state.phase === 'matchOver') {
-      engine.startMatch({
-        seats: engine.state.seats,
-        botDifficulty: engine.state.botDifficulty,
-        noEndOnValat: engine.state.noEndOnValat,
-      });
+      engine.markPlayerReady(seat, 'rematch');
     }
   }
 }
@@ -1194,31 +1305,67 @@ function renderGameView(view) {
     handEl.appendChild(cardEl);
   }
 
-  // 7) Sync 3D Apartment Scene + Round Summary / Match Over Modal
+  // 7) Sync 3D Apartment Scene + Notebook-Only End-of-Round Action Bar
   renderMyCup();
+  renderMySmokeBtn();
   renderOpponentCups();
   syncScene3DFromView(view);
 
   const roundModal = $('modal-round');
+  const nbBar = $('notebook-continue-bar');
+  const tableEl = $('table-felt');
+  const readySeats = view.readySeats || [];
+  const totalHumans = view.humanSeatCount || 1;
+  const iAmReady = readySeats.includes(viewerSeat);
+  const readyCount = readySeats.length;
+
+  const readyNextLabel =
+    totalHumans <= 1
+      ? 'Готов съм — Следващо раздаване'
+      : iAmReady
+      ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме останалите...`
+      : `Готов съм (${readyCount}/${totalHumans})`;
+
+  const readyRematchLabel =
+    totalHumans <= 1
+      ? 'Нова игра'
+      : iAmReady
+      ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме...`
+      : `Готов за нова игра (${readyCount}/${totalHumans})`;
+
   if (view.phase === 'roundSummary') {
-    renderRoundModal(view);
-    roundModal.classList.toggle('notebook-docked', Boolean(scene3d));
-    roundModal.classList.remove('hidden');
-  } else if (view.phase === 'matchOver') {
-    renderRoundModal(view);
-    roundModal.classList.toggle('notebook-docked', Boolean(scene3d));
-    // Give the celebratory 3D High-Five a moment on clear screen before docking the victory modal
-    if (scene3d && roundModal.classList.contains('hidden')) {
-      setTimeout(() => {
-        if (appState.currentView?.phase === 'matchOver') {
-          roundModal.classList.remove('hidden');
-        }
-      }, 1500);
+    if (scene3d) {
+      roundModal.classList.add('hidden');
+      tableEl.classList.add('notebook-focus-mode');
+      $('btn-nb-next').classList.remove('hidden');
+      $('btn-nb-next').disabled = iAmReady;
+      $('btn-nb-next').textContent = readyNextLabel;
+      $('nb-matchover-actions').classList.add('hidden');
+      nbBar.classList.remove('hidden');
     } else {
+      renderRoundModal(view);
+      $('btn-next-round').disabled = iAmReady;
+      $('btn-next-round').textContent = readyNextLabel;
       roundModal.classList.remove('hidden');
+      nbBar.classList.add('hidden');
+    }
+  } else if (view.phase === 'matchOver') {
+    if (scene3d) {
+      roundModal.classList.add('hidden');
+      $('btn-nb-next').classList.add('hidden');
+      $('nb-matchover-actions').classList.remove('hidden');
+      $('btn-nb-rematch').disabled = iAmReady;
+      $('btn-nb-rematch').textContent = readyRematchLabel;
+    } else {
+      renderRoundModal(view);
+      $('btn-rematch').disabled = iAmReady;
+      $('btn-rematch').textContent = readyRematchLabel;
+      roundModal.classList.remove('hidden');
+      nbBar.classList.add('hidden');
     }
   } else {
-    roundModal.classList.remove('notebook-docked');
+    tableEl.classList.remove('notebook-focus-mode');
+    nbBar.classList.add('hidden');
     roundModal.classList.add('hidden');
   }
 }
@@ -1608,6 +1755,10 @@ function initUI() {
     if (savedDrink && DRINKS.some((d) => d.id === savedDrink)) {
       appState.myDrinkId = savedDrink;
     }
+    const savedSmoke = localStorage.getItem('bgbelote_smoke');
+    if (savedSmoke && SMOKES.some((s) => s.id === savedSmoke)) {
+      appState.mySmokeId = savedSmoke;
+    }
     const savedAv = localStorage.getItem('bgbelote_avatar');
     if (savedAv) {
       appState.myAvatar = { ...DEFAULT_USER_AVATAR, ...JSON.parse(savedAv) };
@@ -1616,6 +1767,8 @@ function initUI() {
 
   renderAvatarCreator();
   renderDrinkPickers();
+  renderSmokePicker();
+  renderMySmokeBtn();
   renderBanterMenu();
   $('chips-icon-slot').innerHTML = renderChipsSVG();
   refreshResumeButton();
@@ -1631,12 +1784,17 @@ function initUI() {
   });
   $('btn-throw-slipper').addEventListener('click', throwSlipperNow);
 
-  // Drink cup, drink switcher, and chips sober-up wiring
+  // Drink cup, smoke puff, drink switcher, and chips sober-up wiring
   $('btn-drink-cup').addEventListener('click', takeMySip);
+  $('btn-puff-smoke').addEventListener('click', takeMyPuff);
   $('btn-eat-chips').addEventListener('click', eatChipsToSoberUp);
   $('btn-change-drink').addEventListener('click', (e) => {
     e.stopPropagation();
     $('table-drink-popover').classList.toggle('hidden');
+  });
+  $('btn-more-menu').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('more-menu-popover').classList.toggle('hidden');
   });
   document.addEventListener('click', (e) => {
     const pop = $('table-drink-popover');
@@ -1646,6 +1804,10 @@ function initUI() {
     const bPop = $('banter-popover');
     if (bPop && !bPop.classList.contains('hidden') && !bPop.contains(e.target) && !e.target.closest('#btn-banter')) {
       bPop.classList.add('hidden');
+    }
+    const mPop = $('more-menu-popover');
+    if (mPop && !mPop.classList.contains('hidden') && !mPop.contains(e.target) && !e.target.closest('#btn-more-menu')) {
+      mPop.classList.add('hidden');
     }
   });
 
@@ -1746,33 +1908,44 @@ function initUI() {
     });
   });
 
-  // Round modal buttons
+  // Round modal & Notebook-only action bar buttons
   $('btn-next-round').addEventListener('click', () => {
+    dispatchPlayerAction({ type: 'next_round' });
+  });
+  $('btn-nb-next').addEventListener('click', () => {
     dispatchPlayerAction({ type: 'next_round' });
   });
   $('btn-rematch').addEventListener('click', () => {
     dispatchPlayerAction({ type: 'rematch' });
   });
+  $('btn-nb-rematch').addEventListener('click', () => {
+    dispatchPlayerAction({ type: 'rematch' });
+  });
   $('btn-back-menu').addEventListener('click', exitToMenu);
+  $('btn-nb-menu').addEventListener('click', exitToMenu);
 
   // Top HUD buttons
   $('btn-scoresheet').addEventListener('click', openScoresheet);
   $('btn-last-trick').addEventListener('click', openLastTrick);
-  $('btn-leaderboard-game').addEventListener('click', () =>
-    openLeaderboard(appState.mode === 'solo' ? 'solo' : 'online')
-  );
+  $('btn-leaderboard-game').addEventListener('click', () => {
+    $('more-menu-popover').classList.add('hidden');
+    openLeaderboard(appState.mode === 'solo' ? 'solo' : 'online');
+  });
   $('btn-open-leaderboard-menu').addEventListener('click', () => openLeaderboard('solo'));
   $('btn-sound-toggle').addEventListener('click', () => {
     const muted = sound.toggleMute();
-    $('btn-sound-toggle').textContent = muted ? '🔇' : '🔊';
+    $('icon-sound-on').classList.toggle('hidden', muted);
+    $('icon-sound-off').classList.toggle('hidden', !muted);
   });
-  $('btn-rules-game').addEventListener('click', () =>
-    $('modal-rules').classList.remove('hidden')
-  );
+  $('btn-rules-game').addEventListener('click', () => {
+    $('more-menu-popover').classList.add('hidden');
+    $('modal-rules').classList.remove('hidden');
+  });
   $('btn-open-rules-menu').addEventListener('click', () =>
     $('modal-rules').classList.remove('hidden')
   );
   $('btn-exit-game').addEventListener('click', () => {
+    $('more-menu-popover').classList.add('hidden');
     if (confirm('Сигурен ли си, че искаш да напуснеш текущата игра?')) {
       exitToMenu();
     }
@@ -1780,6 +1953,7 @@ function initUI() {
 
   // Chat controls
   $('btn-chat-toggle').addEventListener('click', () => {
+    $('more-menu-popover').classList.add('hidden');
     $('chat-drawer').classList.toggle('hidden');
   });
   $('btn-chat-close').addEventListener('click', () => {
@@ -1851,6 +2025,10 @@ function exitToMenu() {
   applyDrunkVisuals();
   $('table-drink-popover').classList.add('hidden');
   $('banter-popover').classList.add('hidden');
+  $('more-menu-popover').classList.add('hidden');
+  $('notebook-continue-bar').classList.add('hidden');
+  $('table-felt').classList.remove('notebook-focus-mode');
+  $('center-callout').classList.add('hidden');
   $('fifth-guy-bubble').classList.add('hidden');
   for (let rel = 0; rel < 4; rel++) {
     $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');

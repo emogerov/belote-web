@@ -58,6 +58,7 @@ export class MultiplayerManager {
     this.onLeaderboardSync = callbacks.onLeaderboardSync || (() => {});
     this.getLocalOnlineRecords = callbacks.getLocalOnlineRecords || (() => []);
     this.onDrinkEvent = callbacks.onDrinkEvent || (() => {});
+    this.onSmokeEvent = callbacks.onSmokeEvent || (() => {});
     this.onBanter = callbacks.onBanter || (() => {});
     this.onSlipperThrow = callbacks.onSlipperThrow || (() => {});
 
@@ -420,6 +421,14 @@ export class MultiplayerManager {
       return;
     }
 
+    if (msg.type === 'smoke_event' && msg.payload) {
+      this.broadcastSmokeEvent({
+        ...msg.payload,
+        seat: senderSeatObj.seat,
+      });
+      return;
+    }
+
     if (msg.type === 'banter' && msg.payload) {
       const validKinds = ['shout', 'praise', 'roast'];
       this.broadcastBanter({
@@ -518,6 +527,25 @@ export class MultiplayerManager {
   broadcastLeaderboardSync(records) {
     if (this.role !== 'host' || !Array.isArray(records)) return;
     this.publishJson(this.topicBroadcast(), { type: 'leaderboard_sync', records });
+  }
+
+  broadcastSmokeEvent(payload) {
+    this.onSmokeEvent(payload);
+    if (this.role === 'host') {
+      this.publishJson(this.topicBroadcast(), { type: 'smoke_event', payload });
+    }
+  }
+
+  sendSmokeEvent(payload) {
+    if (this.role === 'host') {
+      this.broadcastSmokeEvent({ ...payload, seat: this.mySeat });
+    } else if (this.role === 'guest') {
+      this.publishJson(this.topicToHost(), {
+        type: 'smoke_event',
+        from: this.clientId,
+        payload,
+      });
+    }
   }
 
   broadcastDrinkEvent(payload) {
@@ -755,6 +783,8 @@ export class MultiplayerManager {
           this.onLeaderboardSync(msg.records);
         } else if (msg.type === 'drink_event' && msg.payload) {
           this.onDrinkEvent(msg.payload);
+        } else if (msg.type === 'smoke_event' && msg.payload) {
+          this.onSmokeEvent(msg.payload);
         } else if (msg.type === 'banter' && msg.payload) {
           this.onBanter(msg.payload);
         } else if (msg.type === 'slipper_throw' && msg.payload) {

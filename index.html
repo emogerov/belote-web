@@ -2,10 +2,10 @@
 <html lang="bg">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Български Белот</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2288%22>🃏</text></svg>" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%23f6f1e6%22/><text x=%2250%22 y=%2268%22 text-anchor=%22middle%22 font-size=%2258%22 fill=%22%23b9262b%22>♥</text></svg>" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
   <script type="importmap">
     {
       "imports": {
@@ -15,7 +15,7 @@
   </script>
   <!-- MQTT over WSS for reliable mobile + desktop online rooms on GitHub Pages -->
   <script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
-  <script type="module" src="./src/main.js?v=3"></script>
+  <script type="module" src="./src/main.js?v=4"></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -29,16 +29,18 @@
             <span class="suit-black">♣</span>
             <span class="suit-red">♦</span>
           </div>
-          <h1>Български Белот</h1>
-          <p class="subtitle">Класическа игра до 151 &bull; Офлайн или с приятели онлайн</p>
+          <h1>БЕЛОТ</h1>
+          <p class="subtitle">Класическа игра до 151 &bull; Офлайн или с приятели</p>
         </header>
 
         <div class="profile-row">
           <div id="menu-avatar-preview" class="avatar-preview-circle"></div>
           <div class="profile-fields">
-            <label for="player-name-input">Твоето име</label>
-            <input id="player-name-input" type="text" maxlength="18" placeholder="Играч" autocomplete="nickname" />
-            <button id="btn-toggle-avatar" type="button" class="btn btn-ghost btn-sm avatar-toggle-btn">✨ Направи си геройче</button>
+            <label for="player-name-input">Име на играча</label>
+            <div class="name-inline">
+              <input id="player-name-input" type="text" maxlength="18" placeholder="Играч" autocomplete="nickname" />
+              <button id="btn-toggle-avatar" type="button" class="btn btn-paper btn-sm avatar-toggle-btn">Геройче</button>
+            </div>
           </div>
         </div>
 
@@ -78,24 +80,29 @@
         </div>
 
         <div class="drink-picker-row">
-          <label>Твоето питие</label>
+          <label>Питие на масата</label>
           <div id="menu-drink-picker" class="drink-picker"></div>
         </div>
 
+        <div class="drink-picker-row">
+          <label>Пушене</label>
+          <div id="menu-smoke-picker" class="smoke-picker"></div>
+        </div>
+
         <div class="mode-tabs" role="tablist">
-          <button class="tab-btn active" data-tab="solo" role="tab">🃏 Бърза игра</button>
-          <button class="tab-btn" data-tab="host" role="tab">🌐 Създай стая</button>
-          <button class="tab-btn" data-tab="join" role="tab">🔗 Присъедини се</button>
+          <button class="tab-btn active" data-tab="solo" role="tab">Бърза игра</button>
+          <button class="tab-btn" data-tab="host" role="tab">Нова стая</button>
+          <button class="tab-btn" data-tab="join" role="tab">Влез</button>
         </div>
 
         <!-- TAB: SOLO -->
         <div id="tab-solo" class="tab-panel active">
           <label class="checkbox-row">
             <input type="checkbox" id="solo-no-end-valat" checked />
-            <span>Играта не свършва на валат (класическо правило)</span>
+            <span>Не свършва на валат (класическо правило)</span>
           </label>
 
-          <button id="btn-resume-solo" class="btn btn-gold btn-lg resume-btn hidden">▶ Продължи мача</button>
+          <button id="btn-resume-solo" class="btn btn-brass btn-lg resume-btn hidden">Продължи мача</button>
           <button id="btn-start-solo" class="btn btn-primary btn-lg">Започни игра</button>
         </div>
 
@@ -104,7 +111,7 @@
           <div id="host-create-box">
             <label class="checkbox-row">
               <input type="checkbox" id="host-no-end-valat" checked />
-              <span>Играта не свършва на валат</span>
+              <span>Не свършва на валат</span>
             </label>
             <p class="hint">
               Създай стая и изпрати линка на приятели (до 4 играчи).
@@ -119,12 +126,12 @@
                 <div id="lobby-room-code" class="room-code">----</div>
               </div>
               <div class="invite-actions">
-                <button id="btn-copy-link" class="btn btn-gold">📋 Копирай линк</button>
-                <button id="btn-leave-room" class="btn btn-ghost btn-sm">Излез</button>
+                <button id="btn-copy-link" class="btn btn-brass btn-sm">Копирай линк</button>
+                <button id="btn-leave-room" class="btn btn-paper btn-sm">Излез</button>
               </div>
             </div>
 
-            <p class="hint center-text">Кликни върху свободно място, за да смениш отбора си:</p>
+            <p class="hint center-text">Кликни върху свободно място, за да смениш отбора:</p>
 
             <div class="lobby-teams">
               <div class="team-box">
@@ -152,10 +159,10 @@
         <div id="tab-join" class="tab-panel">
           <div class="setting-group">
             <label for="join-code-input">Код на стаята (4 символа)</label>
-            <input id="join-code-input" class="code-input" type="text" maxlength="8" placeholder="напр. K7M4" autocomplete="off" />
+            <input id="join-code-input" class="code-input" type="text" maxlength="8" placeholder="H7K4" autocomplete="off" />
           </div>
           <p class="hint">
-            Въведи кода от приятел или просто отвори линка за покана, който ти е изпратил.
+            Въведи кода от приятел или отвори линка за покана.
           </p>
           <button id="btn-join-room" class="btn btn-primary btn-lg">Влез в стаята</button>
         </div>
@@ -163,29 +170,29 @@
         <div id="menu-status" class="menu-status hidden"></div>
 
         <footer class="menu-footer">
-          <button id="btn-open-leaderboard-menu" class="link-btn">🏆 Класация и резултати</button>
+          <button id="btn-open-leaderboard-menu" class="link-btn">Класация</button>
           <span class="footer-sep">&bull;</span>
-          <button id="btn-open-rules-menu" class="link-btn">📖 Правила на белота</button>
+          <button id="btn-open-rules-menu" class="link-btn">Правила</button>
         </footer>
       </div>
     </section>
 
     <!-- ==================== GAME TABLE SCREEN ==================== -->
     <section id="game-screen" class="screen game-screen hidden">
-      <!-- TOP HUD -->
+      <!-- TOP HUD (COMPACT, ZERO CLIPPING ON 360px & iPhone 14) -->
       <header class="top-hud">
         <div class="hud-left">
           <button id="btn-scoresheet" class="score-pill" title="Отвори тефтера">
             <span class="team-score us">
-              <span class="label">Ние</span>
+              <span class="label hide-xs">Ние</span>
               <strong id="score-us">0</strong>
             </span>
             <span class="score-sep">:</span>
             <span class="team-score them">
-              <span class="label">Вие</span>
               <strong id="score-them">0</strong>
+              <span class="label hide-xs">Вие</span>
             </span>
-            <span id="hanging-badge" class="hanging-badge hidden">Висяща +0</span>
+            <span id="hanging-badge" class="hanging-badge hidden">+0</span>
           </button>
 
           <div id="contract-pill" class="contract-pill hidden">
@@ -199,18 +206,31 @@
         </div>
 
         <div class="hud-right">
-          <button id="btn-last-trick" class="icon-btn" title="Последна ръка" disabled>🃏 <span class="hide-sm">Последна</span></button>
-          <button id="btn-leaderboard-game" class="icon-btn" title="Класация">🏆</button>
-          <button id="btn-chat-toggle" class="icon-btn hidden" title="Бърз чат">💬</button>
-          <button id="btn-sound-toggle" class="icon-btn" title="Звук">🔊</button>
-          <button id="btn-rules-game" class="icon-btn" title="Правила">📖</button>
-          <button id="btn-exit-game" class="icon-btn" title="Към менюто">🏠</button>
+          <button id="btn-last-trick" class="icon-btn" title="Последна ръка" disabled aria-label="Последна ръка">
+            <svg viewBox="0 0 24 24" class="ui-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="12" height="16" rx="2"/><path d="M16 7h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8"/></svg>
+          </button>
+          <button id="btn-sound-toggle" class="icon-btn" title="Звук" aria-label="Звук">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" class="ui-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a9.5 9.5 0 0 1 0 14"/></svg>
+            <svg id="icon-sound-off" viewBox="0 0 24 24" class="ui-svg hidden" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>
+          </button>
+          <div class="more-menu-wrap">
+            <button id="btn-more-menu" class="icon-btn" title="Меню" aria-label="Меню">
+              <svg viewBox="0 0 24 24" class="ui-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+            </button>
+            <div id="more-menu-popover" class="more-menu-popover hidden">
+              <button id="btn-leaderboard-game" type="button" class="menu-item-btn">Класация</button>
+              <button id="btn-chat-toggle" type="button" class="menu-item-btn hidden">Чат на масата</button>
+              <button id="btn-rules-game" type="button" class="menu-item-btn">Правила</button>
+              <button id="btn-exit-game" type="button" class="menu-item-btn danger">Към менюто</button>
+            </div>
+          </div>
         </div>
       </header>
 
       <!-- 3D APARTMENT TABLE -->
       <main id="table-felt" class="table-felt">
         <canvas id="scene3d-canvas" class="scene3d-canvas"></canvas>
+
         <!-- TOP SEAT (Partner) -->
         <div class="seat-zone seat-top" data-rel="2">
           <div class="seat-header-row">
@@ -220,7 +240,6 @@
               <span class="player-name" id="name-rel-2">Север</span>
               <span class="player-meta" id="meta-rel-2"></span>
             </div>
-            <div class="mini-drink" id="drink-rel-2"></div>
           </div>
           <div class="opponent-cards horizontal" id="cards-rel-2"></div>
           <div class="action-bubble hidden" id="bubble-rel-2"></div>
@@ -236,7 +255,6 @@
               <span class="player-name" id="name-rel-3">Запад</span>
               <span class="player-meta" id="meta-rel-3"></span>
             </div>
-            <div class="mini-drink" id="drink-rel-3"></div>
           </div>
           <div class="opponent-cards vertical" id="cards-rel-3"></div>
           <div class="action-bubble hidden" id="bubble-rel-3"></div>
@@ -252,13 +270,7 @@
             <div class="trick-slot slot-bottom" id="trick-rel-0"></div>
           </div>
 
-          <div id="lead-suit-pill" class="lead-suit-pill hidden"></div>
-
-          <div id="tricks-counter" class="tricks-counter hidden">
-            Ръце: <strong id="tricks-us">0</strong> – <strong id="tricks-them">0</strong>
-          </div>
-
-          <!-- BIDDING PANEL -->
+          <!-- BIDDING PANEL (CLEAN PAPER CARD) -->
           <div id="bidding-panel" class="bidding-panel hidden">
             <div class="bidding-title" id="bidding-title">Твой ред за обявяване</div>
             <div class="bid-grid">
@@ -271,10 +283,16 @@
             </div>
             <div class="bid-actions">
               <button class="bid-btn bid-pass" data-bid="pass">Пас</button>
-              <button class="bid-btn bid-kontra hidden" data-bid="kontra">Контра!</button>
-              <button class="bid-btn bid-rekontra hidden" data-bid="rekontra">Реконтра!</button>
+              <button class="bid-btn bid-kontra hidden" data-bid="kontra">Контра</button>
+              <button class="bid-btn bid-rekontra hidden" data-bid="rekontra">Реконтра</button>
             </div>
           </div>
+        </div>
+
+        <!-- CENTER PROMINENT ANNOUNCEMENT CALLOUT (Терца / Белот / Кой обявява) -->
+        <div id="center-callout" class="center-callout hidden">
+          <div id="center-callout-sub" class="center-callout-sub"></div>
+          <div id="center-callout-main" class="center-callout-main"></div>
         </div>
 
         <!-- RIGHT SEAT -->
@@ -286,7 +304,6 @@
               <span class="player-name" id="name-rel-1">Изток</span>
               <span class="player-meta" id="meta-rel-1"></span>
             </div>
-            <div class="mini-drink" id="drink-rel-1"></div>
           </div>
           <div class="opponent-cards vertical" id="cards-rel-1"></div>
           <div class="action-bubble hidden" id="bubble-rel-1"></div>
@@ -310,6 +327,14 @@
             </label>
           </div>
 
+          <!-- LEAD SUIT & TRICKS COUNTER RIGHT ABOVE YOUR CARDS -->
+          <div class="hand-meta-row">
+            <div id="lead-suit-pill" class="lead-suit-pill hidden"></div>
+            <div id="tricks-counter" class="tricks-counter hidden">
+              Ръце: <strong id="tricks-us">0</strong> – <strong id="tricks-them">0</strong>
+            </div>
+          </div>
+
           <div class="my-hand" id="my-hand"></div>
 
           <div class="player-badge my-badge" id="badge-rel-0">
@@ -323,24 +348,24 @@
         <!-- 5TH GUY (YELLOW ARMCHAIR) FLOATING REACTION BUBBLE -->
         <div id="fifth-guy-bubble" class="fifth-guy-bubble hidden"></div>
 
-        <!-- PARTNER & TABLE COMMENTS DOCK (BOTTOM-LEFT) -->
+        <!-- PARTNER & TABLE COMMENTS + SLIPPER DOCK (BOTTOM-LEFT) -->
         <div id="banter-dock" class="banter-dock">
           <div id="banter-popover" class="banter-popover hidden">
             <div id="banter-categories-box"></div>
           </div>
           <div class="banter-btn-row">
-            <button id="btn-banter" class="banter-trigger-btn" type="button" title="Коментар на масата">
-              <span class="banter-icon">🗣️</span>
-              <span class="banter-text">Коментар</span>
+            <button id="btn-banter" class="dock-circle-btn" type="button" title="Коментар на масата" aria-label="Коментар">
+              <svg viewBox="0 0 24 24" class="ui-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              <span class="dock-btn-label">Коментар</span>
             </button>
-            <button id="btn-throw-slipper" class="banter-trigger-btn slipper-btn" type="button" title="Замери 5-ия човек на жълтия стол с чехъл!">
-              <span class="banter-icon">🩴</span>
-              <span class="banter-text">Чехъл</span>
+            <button id="btn-throw-slipper" class="dock-circle-btn slipper-btn" type="button" title="Хвърли чехъл по 5-ия човек" aria-label="Хвърли чехъл">
+              <span class="slipper-emoji" aria-hidden="true">🩴</span>
+              <span class="dock-btn-label">Чехъл</span>
             </button>
           </div>
         </div>
 
-        <!-- PLAYER DRINK & CHIPS DOCK -->
+        <!-- PLAYER DRINK, SMOKE & CHIPS DOCK (BOTTOM-RIGHT) -->
         <div id="my-drink-dock" class="drink-dock">
           <button id="btn-eat-chips" class="chips-btn hidden" type="button" title="Хапни чипс да отрезнееш">
             <span class="chips-callout">май не ти е добре, хапни малко</span>
@@ -348,6 +373,10 @@
               <span id="chips-icon-slot" class="chips-icon-slot"></span>
               <span class="chips-label">Чипс</span>
             </span>
+          </button>
+
+          <button id="btn-puff-smoke" class="dock-circle-btn smoke-btn hidden" type="button" title="Дръпни">
+            <span id="my-smoke-slot" class="smoke-icon-slot"></span>
           </button>
 
           <div class="cup-controls">
@@ -360,6 +389,15 @@
           </div>
         </div>
 
+        <!-- NOTEBOOK-ONLY END-OF-ROUND / END-OF-GAME FLOATING ACTION BAR -->
+        <div id="notebook-continue-bar" class="notebook-continue-bar hidden">
+          <button id="btn-nb-next" class="btn btn-primary btn-lg">Следващо раздаване</button>
+          <div id="nb-matchover-actions" class="nb-matchover-actions hidden">
+            <button id="btn-nb-rematch" class="btn btn-primary btn-lg">Нова игра</button>
+            <button id="btn-nb-menu" class="btn btn-paper">Меню</button>
+          </div>
+        </div>
+
         <!-- QUICK ONLINE CHAT DRAWER -->
         <aside id="chat-drawer" class="chat-drawer hidden">
           <div class="chat-header">
@@ -368,10 +406,10 @@
           </div>
           <div id="chat-messages" class="chat-messages"></div>
           <div class="quick-emotes">
-            <button class="emote-btn" data-emote="Браво! 👏">👏 Браво</button>
-            <button class="emote-btn" data-emote="Късмет! 🍀">🍀 Късмет</button>
-            <button class="emote-btn" data-emote="Уф! 😅">😅 Уф</button>
-            <button class="emote-btn" data-emote="Добра карта! 🃏">🃏 Добра</button>
+            <button class="emote-btn" data-emote="Браво!">Браво</button>
+            <button class="emote-btn" data-emote="Късмет!">Късмет</button>
+            <button class="emote-btn" data-emote="Удрииии!">Удрииии</button>
+            <button class="emote-btn" data-emote="Върза им...">Върза им</button>
           </div>
           <form id="chat-form" class="chat-form">
             <input id="chat-input" type="text" maxlength="80" placeholder="Напиши съобщение..." />
@@ -381,8 +419,8 @@
       </main>
     </section>
 
-    <!-- ==================== MODALS ==================== -->
-    <!-- ROUND SUMMARY / MATCH OVER MODAL -->
+    <!-- ==================== MODALS (WARM PAPER AESTHETIC) ==================== -->
+    <!-- FALLBACK ROUND SUMMARY MODAL (2D ONLY IF WEBGL UNAVAILABLE) -->
     <div id="modal-round" class="modal-backdrop hidden">
       <div class="modal-box">
         <h2 id="round-modal-title">Край на раздаване</h2>
@@ -391,7 +429,7 @@
         <div class="modal-actions">
           <button id="btn-next-round" class="btn btn-primary btn-lg">Следващо раздаване</button>
           <button id="btn-rematch" class="btn btn-primary btn-lg hidden">Нова игра</button>
-          <button id="btn-back-menu" class="btn btn-ghost hidden">Към менюто</button>
+          <button id="btn-back-menu" class="btn btn-paper hidden">Към менюто</button>
         </div>
       </div>
     </div>
@@ -400,7 +438,7 @@
     <div id="modal-scoresheet" class="modal-backdrop hidden">
       <div class="modal-box modal-wide">
         <div class="modal-head">
-          <h2>📋 Тефтер (до 151)</h2>
+          <h2>Тефтер (до 151)</h2>
           <button class="close-x" data-close="modal-scoresheet">&times;</button>
         </div>
         <div id="scoresheet-body" class="scoresheet-body"></div>
@@ -411,7 +449,7 @@
     <div id="modal-last-trick" class="modal-backdrop hidden">
       <div class="modal-box">
         <div class="modal-head">
-          <h2>🃏 Последна ръка</h2>
+          <h2>Последна ръка</h2>
           <button class="close-x" data-close="modal-last-trick">&times;</button>
         </div>
         <div id="last-trick-body" class="last-trick-body"></div>
@@ -422,12 +460,12 @@
     <div id="modal-leaderboard" class="modal-backdrop hidden">
       <div class="modal-box modal-wide">
         <div class="modal-head">
-          <h2>🏆 Класация и резултати</h2>
+          <h2>Класация и резултати</h2>
           <button class="close-x" data-close="modal-leaderboard">&times;</button>
         </div>
         <div class="lb-tabs">
-          <button id="lb-tab-solo" class="tab-btn active" data-lb="solo">🃏 Соло</button>
-          <button id="lb-tab-online" class="tab-btn" data-lb="online">🌐 Онлайн</button>
+          <button id="lb-tab-solo" class="tab-btn active" data-lb="solo">Соло</button>
+          <button id="lb-tab-online" class="tab-btn" data-lb="online">Онлайн</button>
         </div>
         <div id="leaderboard-body" class="leaderboard-body"></div>
       </div>
@@ -437,7 +475,7 @@
     <div id="modal-rules" class="modal-backdrop hidden">
       <div class="modal-box modal-wide">
         <div class="modal-head">
-          <h2>📖 Кратки правила на българския белот</h2>
+          <h2>Кратки правила на белота</h2>
           <button class="close-x" data-close="modal-rules">&times;</button>
         </div>
         <div class="rules-content">
@@ -447,8 +485,8 @@
             <li><strong>Сила и точки (Коз / ВК):</strong> J (20) &gt; 9 (14) &gt; A (11) &gt; 10 (10) &gt; K (4) &gt; Q (3) &gt; 8 (0) &gt; 7 (0).</li>
             <li><strong>Сила и точки (Некоз / БК):</strong> A (11) &gt; 10 (10) &gt; K (4) &gt; Q (3) &gt; J (2) &gt; 9 (0) &gt; 8 (0) &gt; 7 (0).</li>
             <li><strong>Задължителни правила:</strong> Винаги се отговаря на исканата боя. На коз (и на Всичко коз) <strong>винаги се качва</strong>, дори върху партньора! Ако нямаш боя и противникът печели — <strong>цакаш</strong> (и надцакваш, ако можеш; не си длъжен да подцакваш).</li>
-            <li><strong>Премии (без Без коз):</strong> Терца (3 поредни = 20), Кварта (4 поредни = 50), Квинта (5 поредни = 100), Каре (J=200, 9=150, A/10/K/Q=100), <strong>Белот</strong> (K+Q от козова боя = 20).</li>
-            <li><strong>Вътре / Висяща / Валат:</strong> Ако обявилите имат по-малко точки, са <em>Вътре</em> и противниците взимат всичко. При равни — половината виси за следващото раздаване. Всички 8 ръце = <em>Валат</em> (+90 точки).</li>
+            <li><strong>Премии (без Без коз):</strong> Терца (20), Кварта (50), Квинта (100), Каре (J=200, 9=150, A/10/K/Q=100), <strong>Белот</strong> (K+Q от коз = 20).</li>
+            <li><strong>Вътре / Висяща / Валат:</strong> По-малко точки от противниците = <em>Вътре</em>. Равни = половината виси. Всички 8 ръце = <em>Валат</em> (+90 точки).</li>
           </ul>
         </div>
       </div>

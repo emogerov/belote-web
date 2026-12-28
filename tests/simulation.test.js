@@ -53,3 +53,31 @@ test('Simulation: 4 realistic bots play 15 full matches to 151 without errors', 
     assert.ok(winnerScore >= 151, `Winner score ${winnerScore} should be >= 151`);
   }
 });
+
+test('Ready voting: next round starts only after all human players mark ready', () => {
+  const rng = mulberry32(4242);
+  const engine = new BeloteEngine({ fastMode: true, rng });
+  engine.startMatch({
+    seats: [
+      { name: 'Емо', isBot: false },
+      { name: 'Мими', isBot: true },
+      { name: 'Иван', isBot: false },
+      { name: 'Елена', isBot: true },
+    ],
+  });
+  // Force roundSummary phase cleanly for testing ready-voting
+  engine.state.phase = 'roundSummary';
+  engine.state.readySeats = [];
+  const beforeRound = engine.state.roundNumber;
+
+  // First human clicks Ready -> should stay in roundSummary waiting for seat 2
+  const startedAfterFirst = engine.markPlayerReady(0, 'next_round');
+  assert.equal(startedAfterFirst, false);
+  assert.equal(engine.state.phase, 'roundSummary');
+  assert.deepEqual(engine.state.readySeats, [0]);
+
+  // Second human clicks Ready -> starts next round immediately!
+  const startedAfterSecond = engine.markPlayerReady(2, 'next_round');
+  assert.equal(startedAfterSecond, true);
+  assert.equal(engine.state.roundNumber, beforeRound + 1);
+});

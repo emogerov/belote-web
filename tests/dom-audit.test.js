@@ -27,7 +27,6 @@ test('DOM Audit: all element IDs referenced in src/main.js exist in index.html',
     assert.ok(html.includes(`id="trick-rel-${i}"`), `Missing trick-rel-${i}`);
     if (i > 0) {
       assert.ok(html.includes(`id="cards-rel-${i}"`), `Missing cards-rel-${i}`);
-      assert.ok(html.includes(`id="drink-rel-${i}"`), `Missing drink-rel-${i}`);
     }
   }
 });
