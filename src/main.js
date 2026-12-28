@@ -6,6 +6,7 @@ import {
   CONTRACT_SHORT_BG,
   SEAT_NAMES_BG,
   DEFAULT_BOT_NAMES,
+  DRINKS,
 } from './constants.js';
 import { teamOf, isTrumpSuit } from './rules.js';
 import { BeloteEngine } from './engine.js';
@@ -34,6 +35,15 @@ const appState = {
   declareBelote: true,
   lastSeenRound: 0,
   activeLeaderboardTab: 'solo',
+  myDrinkId: 'beer',
+  seatDrinks: [
+    { drinkId: 'beer', level: 100 },
+    { drinkId: 'rakia', level: 100 },
+    { drinkId: 'wine', level: 100 },
+    { drinkId: 'whiskey', level: 100 },
+  ],
+  recentSipTimes: [],
+  drunkLevel: 0,
 };
 
 let engine = null;
@@ -44,8 +54,12 @@ const net = new MultiplayerManager({
     renderLobby();
   },
   onGameView: (view) => {
+    const wasInMenu = appState.currentView === null;
     appState.currentView = view;
     showScreen('game');
+    if (wasInMenu && appState.mode === 'online_guest') {
+      initTableDrinks();
+    }
     renderGameView(view);
   },
   onGameEvent: (event) => {
@@ -81,6 +95,9 @@ const net = new MultiplayerManager({
     }
   },
   getLocalOnlineRecords: () => getOnlineMatchRecords(),
+  onDrinkEvent: (payload) => {
+    handleIncomingDrinkEvent(payload);
+  },
 });
 
 /* ==================== HELPERS ==================== */
@@ -126,7 +143,10 @@ function handleGameEventAudioAndToast(ev) {
   if (ev.type === 'deal') sound.deal();
   else if (ev.type === 'bid') sound.bid();
   else if (ev.type === 'card_play') sound.cardPlay();
-  else if (ev.type === 'trick_collect') sound.trickCollect();
+  else if (ev.type === 'trick_collect') {
+    sound.trickCollect();
+    maybeCasualTableSip();
+  }
   else if (ev.type === 'belote') {
     sound.belote();
     showToast('👑 Белот! (+20)');
@@ -160,6 +180,249 @@ function handleGameEventAudioAndToast(ev) {
       }
     }
   }
+}
+
+function getDrinkById(id) {
+  return DRINKS.find((d) => d.id === id) || DRINKS[0];
+}
+
+function getMyAbsSeat() {
+  if (appState.currentView) return appState.currentView.viewerSeat;
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    return net.mySeat;
+  }
+  return 0;
+}
+
+function initTableDrinks() {
+  const mySeat = getMyAbsSeat();
+  const others = DRINKS.filter((d) => d.id !== appState.myDrinkId);
+  for (let s = 0; s < 4; s++) {
+    if (s === mySeat) {
+      appState.seatDrinks[s] = { drinkId: appState.myDrinkId, level: 100 };
+    } else {
+      const pick = others[(s + Math.floor(Math.random() * others.length)) % others.length] || DRINKS[0];
+      appState.seatDrinks[s] = { drinkId: pick.id, level: 100 };
+    }
+  }
+  appState.recentSipTimes = [];
+  appState.drunkLevel = 0;
+  applyDrunkVisuals();
+  renderMyCup();
+  renderOpponentCups();
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendDrinkEvent({ action: 'select', drinkId: appState.myDrinkId, level: 100 });
+  }
+}
+
+function selectMyDrink(drinkId) {
+  const drink = getDrinkById(drinkId);
+  appState.myDrinkId = drink.id;
+  try {
+    localStorage.setItem('bgbelote_drink', drink.id);
+  } catch {}
+
+  const mySeat = getMyAbsSeat();
+  appState.seatDrinks[mySeat] = { drinkId: drink.id, level: 100 };
+  renderDrinkPickers();
+  renderMyCup();
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendDrinkEvent({ action: 'select', drinkId: drink.id, level: 100 });
+  }
+}
+
+function renderDrinkPickers() {
+  const buildOptions = (container, closePopover) => {
+    if (!container) return;
+    container.innerHTML = '';
+    for (const d of DRINKS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `drink-opt ${d.id === appState.myDrinkId ? 'active' : ''}`;
+      btn.textContent = `${d.icon} ${d.name}`;
+      btn.addEventListener('click', () => {
+        selectMyDrink(d.id);
+        if (closePopover) {
+          $('table-drink-popover').classList.add('hidden');
+          sound.pour();
+        }
+      });
+      container.appendChild(btn);
+    }
+  };
+
+  buildOptions($('menu-drink-picker'), false);
+  buildOptions($('table-drink-popover'), true);
+}
+
+function renderMyCup() {
+  const mySeat = getMyAbsSeat();
+  const state = appState.seatDrinks[mySeat] || { drinkId: appState.myDrinkId, level: 100 };
+  const drink = getDrinkById(state.drinkId);
+  const liquid = $('my-cup-liquid');
+  const foam = $('my-cup-foam');
+  const caption = $('my-cup-caption');
+  if (!liquid || !foam || !caption) return;
+
+  liquid.style.height = `${state.level}%`;
+  liquid.style.backgroundColor = drink.color;
+
+  if (drink.foam && state.level > 0) {
+    foam.style.opacity = '1';
+    foam.style.backgroundColor = drink.foam;
+    foam.style.bottom = `${Math.max(0, state.level - 6)}%`;
+  } else {
+    foam.style.opacity = '0';
+  }
+
+  caption.textContent = state.level > 0 ? `${drink.icon} ${drink.name}` : 'Налей ↻';
+}
+
+function renderOpponentCups() {
+  const viewerSeat = getMyAbsSeat();
+  for (let rel = 1; rel < 4; rel++) {
+    const absSeat = (viewerSeat + rel) % 4;
+    const el = $(`drink-rel-${rel}`);
+    if (!el) continue;
+    const st = appState.seatDrinks[absSeat] || { drinkId: 'beer', level: 100 };
+    const drink = getDrinkById(st.drinkId);
+    el.title = `${drink.name}`;
+    el.innerHTML = `
+      <span class="mini-cup-glass">
+        <span class="mini-cup-liquid" style="height:${st.level}%;background:${drink.color};"></span>
+      </span>
+      <span class="mini-drink-icon">${drink.icon}</span>
+    `;
+  }
+}
+
+function animateCupSip(rel) {
+  if (rel === 0) {
+    const glass = $('my-cup-glass');
+    if (!glass) return;
+    glass.classList.remove('sipping');
+    void glass.offsetWidth;
+    glass.classList.add('sipping');
+    setTimeout(() => glass.classList.remove('sipping'), 320);
+  } else {
+    const mini = $(`drink-rel-${rel}`);
+    if (!mini) return;
+    mini.classList.remove('sipping');
+    void mini.offsetWidth;
+    mini.classList.add('sipping');
+    setTimeout(() => mini.classList.remove('sipping'), 360);
+  }
+}
+
+function applyDrunkVisuals() {
+  const hand = $('my-hand');
+  const trick = $('trick-slots');
+  const chipsBtn = $('btn-eat-chips');
+  if (!hand || !trick || !chipsBtn) return;
+
+  let blurPx = 0;
+  if (appState.drunkLevel >= 85) blurPx = 4.6;
+  else if (appState.drunkLevel >= 60) blurPx = 3.1;
+  else if (appState.drunkLevel >= 35) blurPx = 1.8;
+
+  hand.style.setProperty('--card-blur', `${blurPx}px`);
+  trick.style.setProperty('--card-blur', `${(blurPx * 0.75).toFixed(2)}px`);
+  hand.classList.toggle('drunk-sway', appState.drunkLevel >= 55);
+
+  // Highlighted Chips button appears as soon as fast drinking blurs the cards!
+  chipsBtn.classList.toggle('hidden', appState.drunkLevel < 35);
+}
+
+function takeMySip() {
+  const mySeat = getMyAbsSeat();
+  const st = appState.seatDrinks[mySeat] || { drinkId: appState.myDrinkId, level: 100 };
+  const drink = getDrinkById(st.drinkId);
+
+  if (st.level <= 0) {
+    // Refill glass
+    st.level = 100;
+    appState.seatDrinks[mySeat] = st;
+    sound.pour();
+    renderMyCup();
+    showToast(`${drink.icon} Наля си нова чаша ${drink.name.toLowerCase()}!`);
+    if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+      net.sendDrinkEvent({ action: 'refill', drinkId: st.drinkId, level: 100 });
+    }
+    return;
+  }
+
+  // Take a sip!
+  st.level = Math.max(0, st.level - 25);
+  appState.seatDrinks[mySeat] = st;
+  sound.sip();
+  animateCupSip(0);
+  renderMyCup();
+
+  // Detect fast drinking
+  const now = Date.now();
+  appState.recentSipTimes = appState.recentSipTimes.filter((t) => now - t <= 14000);
+  appState.recentSipTimes.push(now);
+  const fastSips = appState.recentSipTimes.length;
+
+  let gain = 7;
+  if (fastSips === 2) gain = 18;
+  else if (fastSips >= 3) gain = 28;
+
+  appState.drunkLevel = Math.min(100, appState.drunkLevel + gain * drink.strength);
+  applyDrunkVisuals();
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendDrinkEvent({ action: 'sip', drinkId: st.drinkId, level: st.level });
+  }
+}
+
+function eatChipsToSoberUp() {
+  sound.crunch();
+  appState.drunkLevel = 0;
+  appState.recentSipTimes = [];
+  applyDrunkVisuals();
+  showToast('🍟 Хруп-хруп! Вече си свеж и виждаш ясно!');
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendDrinkEvent({ action: 'chips' });
+  }
+}
+
+function handleIncomingDrinkEvent(payload) {
+  if (!payload || typeof payload.seat !== 'number') return;
+  const viewerSeat = getMyAbsSeat();
+  if (payload.seat === viewerSeat) return;
+
+  const existing = appState.seatDrinks[payload.seat] || { drinkId: 'beer', level: 100 };
+  if (payload.drinkId) existing.drinkId = payload.drinkId;
+  if (typeof payload.level === 'number') existing.level = payload.level;
+  appState.seatDrinks[payload.seat] = existing;
+  renderOpponentCups();
+
+  const rel = (payload.seat - viewerSeat + 4) % 4;
+  if (payload.action === 'sip') {
+    animateCupSip(rel);
+  } else if (payload.action === 'chips') {
+    const name = appState.currentView?.seats?.[payload.seat]?.name || 'Играч';
+    showToast(`🍟 ${name} хапна малко чипс!`);
+  }
+}
+
+function maybeCasualTableSip() {
+  const view = appState.currentView;
+  if (!view) return;
+  const viewerSeat = view.viewerSeat;
+  // Occasionally let another seat at the table take a casual sip
+  const botSeats = view.seats.filter((s) => s.isBot && s.seat !== viewerSeat);
+  if (botSeats.length === 0 || Math.random() > 0.35) return;
+  const chosen = botSeats[Math.floor(Math.random() * botSeats.length)];
+  const st = appState.seatDrinks[chosen.seat];
+  if (!st) return;
+  st.level = st.level <= 0 ? 100 : Math.max(0, st.level - 25);
+  renderOpponentCups();
+  const rel = (chosen.seat - viewerSeat + 4) % 4;
+  animateCupSip(rel);
 }
 
 /* ==================== ENGINE CONTROL ==================== */
@@ -196,6 +459,7 @@ function startSoloGame(resumeData = null) {
 
   createEngineForMode(false);
   showScreen('game');
+  initTableDrinks();
   engine.startMatch({
     seats: [
       { name, isBot: false },
@@ -218,6 +482,7 @@ function startOnlineMatch() {
 
   createEngineForMode(true);
   showScreen('game');
+  initTableDrinks();
   engine.startMatch({
     seats: net.lobby.seats.map((s) => ({
       name: s.name,
@@ -313,11 +578,11 @@ function renderGameView(view) {
   const myTeam = teamOf(viewerSeat);
   const oppTeam = 1 - myTeam;
 
-  if (view.roundNumber !== appState.lastSeenRound) {
-    appState.lastSeenRound = view.roundNumber;
-    $('chk-declare-ann').checked = true;
-    $('chk-declare-belote').checked = true;
-  }
+    if (view.roundNumber !== appState.lastSeenRound) {
+      appState.lastSeenRound = view.roundNumber;
+      $('chk-declare-ann').checked = true;
+      $('chk-declare-belote').checked = true;
+    }
 
   // 1) Top HUD scores & contract
   $('score-us').textContent = view.scores[myTeam];
@@ -513,6 +778,9 @@ function renderGameView(view) {
   }
 
   // 7) Round Summary / Match Over Modal
+  renderMyCup();
+  renderOpponentCups();
+
   const roundModal = $('modal-round');
   if (view.phase === 'roundSummary' || view.phase === 'matchOver') {
     renderRoundModal(view);
@@ -898,13 +1166,40 @@ function switchTab(tabName) {
 }
 
 function initUI() {
-  // Restore saved player name
+  // Restore saved player name & drink
   try {
     const saved = localStorage.getItem('bgbelote_name');
     if (saved) $('player-name-input').value = saved;
+    const savedDrink = localStorage.getItem('bgbelote_drink');
+    if (savedDrink && DRINKS.some((d) => d.id === savedDrink)) {
+      appState.myDrinkId = savedDrink;
+    }
   } catch {}
 
+  renderDrinkPickers();
   refreshResumeButton();
+
+  // Drink cup, drink switcher, and chips sober-up wiring
+  $('btn-drink-cup').addEventListener('click', takeMySip);
+  $('btn-eat-chips').addEventListener('click', eatChipsToSoberUp);
+  $('btn-change-drink').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('table-drink-popover').classList.toggle('hidden');
+  });
+  document.addEventListener('click', (e) => {
+    const pop = $('table-drink-popover');
+    if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && e.target.id !== 'btn-change-drink') {
+      pop.classList.add('hidden');
+    }
+  });
+
+  // Gentle natural sobering over time when not sipping fast
+  setInterval(() => {
+    if (appState.drunkLevel > 0) {
+      appState.drunkLevel = Math.max(0, appState.drunkLevel - 3);
+      applyDrunkVisuals();
+    }
+  }, 2000);
 
   // Mode tabs
   document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
@@ -1092,6 +1387,10 @@ function exitToMenu() {
   appState.mode = 'menu';
   appState.lobby = null;
   appState.currentView = null;
+  appState.drunkLevel = 0;
+  appState.recentSipTimes = [];
+  applyDrunkVisuals();
+  $('table-drink-popover').classList.add('hidden');
   $('online-lobby-box').classList.add('hidden');
   $('host-create-box').classList.remove('hidden');
   $('modal-round').classList.add('hidden');

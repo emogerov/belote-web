@@ -31,6 +31,11 @@
           <input id="player-name-input" type="text" maxlength="18" placeholder="Играч" autocomplete="nickname" />
         </div>
 
+        <div class="drink-picker-row">
+          <label>Твоето питие</label>
+          <div id="menu-drink-picker" class="drink-picker"></div>
+        </div>
+
         <div class="mode-tabs" role="tablist">
           <button class="tab-btn active" data-tab="solo" role="tab">🃏 Бърза игра</button>
           <button class="tab-btn" data-tab="host" role="tab">🌐 Създай стая</button>
@@ -161,10 +166,13 @@
       <main class="table-felt">
         <!-- TOP SEAT (Partner) -->
         <div class="seat-zone seat-top" data-rel="2">
-          <div class="player-badge" id="badge-rel-2">
-            <span class="dealer-chip hidden" id="dealer-rel-2" title="Раздава">Д</span>
-            <span class="player-name" id="name-rel-2">Север</span>
-            <span class="player-meta" id="meta-rel-2"></span>
+          <div class="seat-header-row">
+            <div class="player-badge" id="badge-rel-2">
+              <span class="dealer-chip hidden" id="dealer-rel-2" title="Раздава">Д</span>
+              <span class="player-name" id="name-rel-2">Север</span>
+              <span class="player-meta" id="meta-rel-2"></span>
+            </div>
+            <div class="mini-drink" id="drink-rel-2"></div>
           </div>
           <div class="opponent-cards horizontal" id="cards-rel-2"></div>
           <div class="action-bubble hidden" id="bubble-rel-2"></div>
@@ -172,10 +180,13 @@
 
         <!-- LEFT SEAT -->
         <div class="seat-zone seat-left" data-rel="3">
-          <div class="player-badge" id="badge-rel-3">
-            <span class="dealer-chip hidden" id="dealer-rel-3" title="Раздава">Д</span>
-            <span class="player-name" id="name-rel-3">Запад</span>
-            <span class="player-meta" id="meta-rel-3"></span>
+          <div class="seat-header-row">
+            <div class="player-badge" id="badge-rel-3">
+              <span class="dealer-chip hidden" id="dealer-rel-3" title="Раздава">Д</span>
+              <span class="player-name" id="name-rel-3">Запад</span>
+              <span class="player-meta" id="meta-rel-3"></span>
+            </div>
+            <div class="mini-drink" id="drink-rel-3"></div>
           </div>
           <div class="opponent-cards vertical" id="cards-rel-3"></div>
           <div class="action-bubble hidden" id="bubble-rel-3"></div>
@@ -217,10 +228,13 @@
 
         <!-- RIGHT SEAT -->
         <div class="seat-zone seat-right" data-rel="1">
-          <div class="player-badge" id="badge-rel-1">
-            <span class="dealer-chip hidden" id="dealer-rel-1" title="Раздава">Д</span>
-            <span class="player-name" id="name-rel-1">Изток</span>
-            <span class="player-meta" id="meta-rel-1"></span>
+          <div class="seat-header-row">
+            <div class="player-badge" id="badge-rel-1">
+              <span class="dealer-chip hidden" id="dealer-rel-1" title="Раздава">Д</span>
+              <span class="player-name" id="name-rel-1">Изток</span>
+              <span class="player-meta" id="meta-rel-1"></span>
+            </div>
+            <div class="mini-drink" id="drink-rel-1"></div>
           </div>
           <div class="opponent-cards vertical" id="cards-rel-1"></div>
           <div class="action-bubble hidden" id="bubble-rel-1"></div>
@@ -248,6 +262,29 @@
             <span class="dealer-chip hidden" id="dealer-rel-0" title="Раздава">Д</span>
             <span class="player-name" id="name-rel-0">Ти</span>
             <span class="player-meta" id="meta-rel-0"></span>
+          </div>
+        </div>
+
+        <!-- PLAYER DRINK & CHIPS DOCK -->
+        <div id="my-drink-dock" class="drink-dock">
+          <button id="btn-eat-chips" class="chips-btn hidden" type="button" title="Хапни чипс да отрезнееш">
+            <span class="chips-callout">май не ти е добре, хапни малко</span>
+            <span class="chips-body">
+              <span class="chips-emoji">🍟</span>
+              <span class="chips-label">Чипс</span>
+            </span>
+          </button>
+
+          <div class="cup-controls">
+            <div id="table-drink-popover" class="table-drink-popover hidden"></div>
+            <button id="btn-change-drink" class="change-drink-btn" type="button" title="Смени питието">▾</button>
+            <button id="btn-drink-cup" class="drink-cup-btn" type="button" title="Кликни да отпиеш">
+              <span class="cup-glass" id="my-cup-glass">
+                <span class="cup-liquid" id="my-cup-liquid"></span>
+                <span class="cup-foam" id="my-cup-foam"></span>
+              </span>
+              <span class="cup-caption" id="my-cup-caption">Бира</span>
+            </button>
           </div>
         </div>
 

@@ -28,6 +28,7 @@ export class MultiplayerManager {
     this.onGuestDisconnected = callbacks.onGuestDisconnected || (() => {});
     this.onLeaderboardSync = callbacks.onLeaderboardSync || (() => {});
     this.getLocalOnlineRecords = callbacks.getLocalOnlineRecords || (() => []);
+    this.onDrinkEvent = callbacks.onDrinkEvent || (() => {});
 
     this.peer = null;
     this.role = 'offline'; // 'offline' | 'host' | 'guest'
@@ -237,6 +238,15 @@ export class MultiplayerManager {
     if (msg.type === 'leaderboard_sync' && Array.isArray(msg.records)) {
       this.onLeaderboardSync(msg.records);
       this.broadcastLeaderboardSync(this.getLocalOnlineRecords());
+      return;
+    }
+
+    if (msg.type === 'drink_event' && msg.payload) {
+      const payload = {
+        ...msg.payload,
+        seat: senderSeatObj.seat,
+      };
+      this.broadcastDrinkEvent(payload);
     }
   }
 
@@ -331,6 +341,25 @@ export class MultiplayerManager {
       if (conn.open) {
         conn.send({ type: 'leaderboard_sync', records });
       }
+    }
+  }
+
+  broadcastDrinkEvent(payload) {
+    this.onDrinkEvent(payload);
+    if (this.role === 'host') {
+      for (const conn of this.connections.values()) {
+        if (conn.open) {
+          conn.send({ type: 'drink_event', payload });
+        }
+      }
+    }
+  }
+
+  sendDrinkEvent(payload) {
+    if (this.role === 'host') {
+      this.broadcastDrinkEvent({ ...payload, seat: this.mySeat });
+    } else if (this.role === 'guest' && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'drink_event', payload });
     }
   }
 
@@ -461,6 +490,8 @@ export class MultiplayerManager {
             this.onChat(msg.payload);
           } else if (msg.type === 'leaderboard_sync' && Array.isArray(msg.records)) {
             this.onLeaderboardSync(msg.records);
+          } else if (msg.type === 'drink_event' && msg.payload) {
+            this.onDrinkEvent(msg.payload);
           }
         });
 

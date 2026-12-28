@@ -120,3 +120,12 @@ export const KARE_STRENGTH = {
 };
 
 export const TARGET_SCORE = 151;
+
+export const DRINKS = [
+  { id: 'beer', name: 'Бира', icon: '🍺', color: '#f59e0b', foam: '#fffbeb', strength: 1 },
+  { id: 'rakia', name: 'Ракия', icon: '🥃', color: '#fde68a', foam: null, strength: 1.35 },
+  { id: 'wine', name: 'Вино', icon: '🍷', color: '#991b1b', foam: null, strength: 1.1 },
+  { id: 'whiskey', name: 'Уиски', icon: '🥃', color: '#b45309', foam: null, strength: 1.3 },
+  { id: 'cocktail', name: 'Коктейл', icon: '🍹', color: '#f43f5e', foam: '#ffe4e6', strength: 1.15 },
+];
+

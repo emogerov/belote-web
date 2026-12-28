@@ -74,6 +74,46 @@ class SoundManager {
       this.playTone(n, 0.18, 'triangle', 0.09, idx * 0.1);
     });
   }
+
+  sip() {
+    // Soft liquid gulp/clink
+    this.playTone(340, 0.07, 'sine', 0.06, 0);
+    this.playTone(460, 0.08, 'sine', 0.05, 0.06);
+  }
+
+  pour() {
+    // Quick refill glug
+    for (let i = 0; i < 4; i++) {
+      this.playTone(280 + i * 55, 0.06, 'sine', 0.05, i * 0.055);
+    }
+  }
+
+  crunch() {
+    // Crisp chips crunch using short filtered noise bursts
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    for (let burst = 0; burst < 2; burst++) {
+      const start = ctx.currentTime + burst * 0.09;
+      const bufferSize = Math.floor(ctx.sampleRate * 0.07);
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1800 + burst * 400;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.14, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.07);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(start);
+    }
+  }
 }
 
 export const sound = new SoundManager();
