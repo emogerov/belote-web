@@ -1,4 +1,4 @@
-import { DEFAULT_BOT_NAMES } from './constants.js';
+import { DEFAULT_BOT_NAMES, DEFAULT_BOT_AVATARS, DEFAULT_USER_AVATAR } from './constants.js';
 
 const PEER_PREFIX = 'bgbelote-v1-';
 
@@ -86,6 +86,7 @@ export class MultiplayerManager {
       this.destroy();
       this.role = 'host';
       this.myName = (playerName || 'Домакин').trim().slice(0, 18);
+      this.myAvatar = options.avatar || { ...DEFAULT_USER_AVATAR };
       this.mySeat = 0;
       this.roomCode = generateRoomCode();
       const peerId = `${PEER_PREFIX}${this.roomCode}`;
@@ -96,10 +97,10 @@ export class MultiplayerManager {
         noEndOnValat: options.noEndOnValat !== false,
         started: false,
         seats: [
-          { seat: 0, name: this.myName, isBot: false, isHost: true, peerId: 'HOST' },
-          { seat: 1, name: DEFAULT_BOT_NAMES[1], isBot: true, isHost: false, peerId: null },
-          { seat: 2, name: DEFAULT_BOT_NAMES[2], isBot: true, isHost: false, peerId: null },
-          { seat: 3, name: DEFAULT_BOT_NAMES[3], isBot: true, isHost: false, peerId: null },
+          { seat: 0, name: this.myName, isBot: false, isHost: true, peerId: 'HOST', avatar: this.myAvatar },
+          { seat: 1, name: DEFAULT_BOT_NAMES[1], isBot: true, isHost: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[1] },
+          { seat: 2, name: DEFAULT_BOT_NAMES[2], isBot: true, isHost: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[2] },
+          { seat: 3, name: DEFAULT_BOT_NAMES[3], isBot: true, isHost: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[3] },
         ],
       };
 
@@ -191,6 +192,7 @@ export class MultiplayerManager {
       freeSeat.isBot = false;
       freeSeat.peerId = conn.peer;
       freeSeat.name = guestName;
+      freeSeat.avatar = msg.avatar || { ...DEFAULT_USER_AVATAR };
 
       conn.send({
         type: 'joined',
@@ -252,11 +254,12 @@ export class MultiplayerManager {
     }
 
     if (msg.type === 'banter' && msg.payload) {
+      const validKinds = ['shout', 'praise', 'roast'];
       this.broadcastBanter({
         seat: senderSeatObj.seat,
         name: senderSeatObj.name,
-        text: String(msg.payload.text || '').slice(0, 60),
-        kind: msg.payload.kind === 'roast' ? 'roast' : 'praise',
+        text: String(msg.payload.text || '').slice(0, 70),
+        kind: validKinds.includes(msg.payload.kind) ? msg.payload.kind : 'praise',
       });
     }
   }
@@ -279,11 +282,13 @@ export class MultiplayerManager {
     dst.isBot = false;
     dst.isHost = src.isHost;
     dst.peerId = src.peerId;
+    dst.avatar = src.avatar;
 
     src.name = DEFAULT_BOT_NAMES[fromSeat];
     src.isBot = true;
     src.isHost = false;
     src.peerId = null;
+    src.avatar = DEFAULT_BOT_AVATARS[fromSeat];
 
     if (dst.isHost) {
       this.mySeat = targetSeat;
@@ -432,7 +437,7 @@ export class MultiplayerManager {
     }
   }
 
-  joinRoom(roomCodeInput, playerName) {
+  joinRoom(roomCodeInput, playerName, avatar = null) {
     return new Promise((resolve, reject) => {
       if (!this.isPeerAvailable()) {
         const msg = 'PeerJS не е зареден (провери интернет връзката).';
@@ -457,6 +462,7 @@ export class MultiplayerManager {
       this.role = 'guest';
       this.roomCode = cleanCode;
       this.myName = (playerName || 'Играч').trim().slice(0, 18);
+      this.myAvatar = avatar || { ...DEFAULT_USER_AVATAR };
 
       this.onStatus(`Свързване към стая ${cleanCode}...`);
       const peer = new window.Peer(undefined, {
@@ -489,6 +495,7 @@ export class MultiplayerManager {
           conn.send({
             type: 'join',
             name: this.myName,
+            avatar: this.myAvatar,
             onlineRecords: this.getLocalOnlineRecords(),
           });
         });

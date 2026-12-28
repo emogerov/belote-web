@@ -89,6 +89,10 @@ export function buildBotObservation(gameState, seat) {
     belotes: (gameState.belotes || []).map((b) => ({ ...b })),
     scores: [...(gameState.scores || [0, 0])],
     roundNumber: gameState.roundNumber || 1,
+    riskFactor:
+      typeof gameState.seats?.[seat]?.riskFactor === 'number'
+        ? gameState.seats[seat].riskFactor
+        : 0.5,
   };
 }
 
@@ -212,7 +216,24 @@ export function chooseBotBid(obs, difficulty = 'realistic', rng = Math.random) {
   const myTeam = teamOf(obs.seat);
   const partner = partnerOf(obs.seat);
 
-  // Subtle per-seat personality offset so the 3 bots don't feel identical
+  // Individual bot risk personality (0.0 cautious .. 1.0 daring) + situational pressure!
+  const baseRisk = typeof obs.riskFactor === 'number' ? obs.riskFactor : 0.5;
+  const myScore = obs.scores?.[myTeam] || 0;
+  const oppScore = obs.scores?.[1 - myTeam] || 0;
+
+  // "Първо вътре не е вътре!" — early in the match bots gladly take bolder bids
+  let situationalRisk = 0;
+  if (myScore < 35 && oppScore < 35) {
+    situationalRisk += 6; // Early game freedom to gamble
+  }
+  if (oppScore - myScore >= 35 || oppScore >= 120) {
+    situationalRisk += 7; // Trailing / desperation push
+  } else if (myScore >= 125 && myScore > oppScore + 15) {
+    situationalRisk -= 6; // Protect a big lead close to 151
+  }
+
+  // Combine bot's intrinsic risk factor (-6 to +8) with situational risk
+  const riskAdjustment = (baseRisk - 0.5) * 14 + situationalRisk;
   const seatRiskBias = ((obs.seat * 7 + obs.roundNumber * 3) % 5) - 2; // -2 to +2
 
   const partnerBids = bidding.history.filter(
@@ -273,24 +294,28 @@ export function chooseBotBid(obs, difficulty = 'realistic', rng = Math.random) {
     const ranks = new Set(inSuit.map((c) => c.rank));
     if (ranks.has('J')) {
       jacks++;
-      atScore += 27;
-      if (inSuit.length >= 2) atScore += 5;
+      atScore += 26;
+      if (inSuit.length >= 2) atScore += 4;
     }
     if (ranks.has('9')) {
       nines++;
-      atScore += inSuit.length >= 2 || ranks.has('J') ? 16 : 8;
+      atScore += inSuit.length >= 2 || ranks.has('J') ? 14 : 7;
     }
-    if (ranks.has('J') && ranks.has('9')) atScore += 14;
-    if (ranks.has('A')) atScore += 7;
-    if (ranks.has('K') && ranks.has('Q')) atScore += 8;
+    if (ranks.has('J') && ranks.has('9')) atScore += 10;
+    if (ranks.has('A')) atScore += 6;
+    if (ranks.has('K') && ranks.has('Q')) atScore += 7;
   }
-  // If partner bid a suit, All Trumps becomes much more attractive if we hold 1-2 Jacks!
+  // Penalty for trying All Trumps with only 0-1 Jacks unless backed by partner + strong risk appetite
+  if (jacks === 0) atScore -= 24;
+  else if (jacks === 1 && partnerBids.length === 0) atScore -= 10;
+
+  // If partner bid a suit, All Trumps becomes attractive with strong Jacks
   if (partnerBids.length > 0 && jacks >= 2) {
-    atScore += 14;
-  } else if (partnerBids.length > 0 && jacks >= 1 && nines >= 1) {
+    atScore += 12;
+  } else if (partnerBids.length > 0 && jacks >= 1 && nines >= 2) {
     atScore += 8;
   }
-  atScore += seatRiskBias + jitter(profile.bidNoise, rng);
+  atScore += seatRiskBias + riskAdjustment * 0.8 + jitter(profile.bidNoise, rng);
 
   // Evaluate No Trumps (Без коз)
   let ntScore = 0;
@@ -353,10 +378,10 @@ export function chooseBotBid(obs, difficulty = 'realistic', rng = Math.random) {
   let bestAction = 'pass';
   let bestMargin = 0;
 
-  // Higher thresholds when overbidding partner or overbidding opponent
-  const suitThreshold = partnerCurrentlyWinning ? 68 : opponentCurrentlyWinning ? 56 : 50;
-  const ntThreshold = partnerCurrentlyWinning ? 72 : opponentCurrentlyWinning ? 64 : 58;
-  const atThreshold = partnerCurrentlyWinning ? 66 : opponentCurrentlyWinning ? 64 : 58;
+  // Higher thresholds when overbidding partner or overbidding opponent; shifted by bot's risk profile & game situation
+  const suitThreshold = (partnerCurrentlyWinning ? 68 : opponentCurrentlyWinning ? 56 : 50) - riskAdjustment * 0.55;
+  const ntThreshold = (partnerCurrentlyWinning ? 72 : opponentCurrentlyWinning ? 64 : 58) - riskAdjustment * 0.45;
+  const atThreshold = (partnerCurrentlyWinning ? 72 : opponentCurrentlyWinning ? 68 : 64) - riskAdjustment * 0.4;
 
   for (const suit of SUITS) {
     if (!legal.includes(suit)) continue;

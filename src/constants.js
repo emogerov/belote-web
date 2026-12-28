@@ -128,16 +128,40 @@ export const DRINKS = [
   { id: 'cocktail', name: 'Коктейл', strength: 1.15 },
 ];
 
-export const BANTER_PRAISE = [
-  'Удрииии! 💪',
-  'А така веее! 🔥',
-  'Машина си! 🏆',
-];
-
-export const BANTER_ROAST = [
-  'К\'во игра бе?! 🤦',
-  'Спиш ли ве?! 😴',
-  'Аматьор! 😂',
+export const BANTER_CATEGORIES = [
+  {
+    id: 'shout',
+    title: '📢 Извикай',
+    kind: 'shout',
+    lines: [
+      'Първо вътре не е вътре! 😎',
+      'Удрииии! 💪',
+      'Наздраве! 🍻',
+      'Дай му газ! 🚀',
+    ],
+  },
+  {
+    id: 'partner',
+    title: '🤝 Към съотборник',
+    kind: 'praise',
+    lines: [
+      'А така веее! 🔥',
+      'Машина си! 🏆',
+      'К\'во игра бе?! 🤦',
+      'Спиш ли ве?! 😴',
+    ],
+  },
+  {
+    id: 'opponent',
+    title: '😈 Към противника',
+    kind: 'roast',
+    lines: [
+      'Отивате вътре! 😈',
+      'Аматьори! 😂',
+      'Късметлии! 🙄',
+      'По-бързо бе! ⏱️',
+    ],
+  },
 ];
 
 export const PARTNER_REPLIES_PRAISE = [
@@ -153,4 +177,72 @@ export const PARTNER_REPLIES_ROAST = [
   'Ти па що не даде?! 🤨',
   'Споко, ще ги бием! 😤',
 ];
+
+export const OPPONENT_REPLIES = [
+  'Ще видим накрая! 😏',
+  'Не бързай да се радваш! 👀',
+  'Чакай да видиш сега! 🔥',
+  'Споко, тефтерът ще покаже! 📝',
+];
+
+export const AVATAR_OPTIONS = {
+  genders: [
+    { id: 'male', label: 'Мъж' },
+    { id: 'female', label: 'Жена' },
+  ],
+  skins: [
+    { id: 'light', color: '#f6d5b8', label: 'Светла' },
+    { id: 'warm', color: '#e5b58a', label: 'Топла' },
+    { id: 'tan', color: '#c68c5d', label: 'Загар' },
+    { id: 'deep', color: '#8d5837', label: 'Тъмна' },
+  ],
+  hairStyles: [
+    { id: 'short', label: 'Къса' },
+    { id: 'long', label: 'Дълга' },
+    { id: 'ponytail', label: 'Опашка' },
+    { id: 'curly', label: 'Къдрава' },
+    { id: 'bald', label: 'Без' },
+  ],
+  hairColors: [
+    { id: 'dark', color: '#1f1a17', label: 'Черна' },
+    { id: 'brown', color: '#5c3a21', label: 'Кестенява' },
+    { id: 'blonde', color: '#d9b45b', label: 'Руса' },
+    { id: 'ginger', color: '#b4532a', label: 'Рижава' },
+    { id: 'gray', color: '#9ca3af', label: 'Сива' },
+  ],
+  outfits: [
+    { id: 'black', color: '#1b1d22', label: 'Черен суичър' },
+    { id: 'olive', color: '#3b4238', label: 'Масленозелено' },
+    { id: 'navy', color: '#1e3a5f', label: 'Тъмносиньо' },
+    { id: 'burgundy', color: '#6b1d2f', label: 'Бордо' },
+    { id: 'mustard', color: '#ca8a04', label: 'Горчица' },
+    { id: 'cream', color: '#e2dcd0', label: 'Кремаво' },
+  ],
+  accessories: [
+    { id: 'none', label: 'Без' },
+    { id: 'glasses', label: 'Очила' },
+    { id: 'shades', label: 'Слънчеви' },
+    { id: 'cap', label: 'Шапка' },
+  ],
+};
+
+export const DEFAULT_USER_AVATAR = {
+  gender: 'male',
+  skin: 'light',
+  hairStyle: 'short',
+  hairColor: 'brown',
+  outfit: 'olive',
+  accessory: 'none',
+};
+
+// Inspired by the cozy apartment players!
+export const DEFAULT_BOT_AVATARS = [
+  { gender: 'male', skin: 'light', hairStyle: 'short', hairColor: 'brown', outfit: 'olive', accessory: 'none' },
+  { gender: 'female', skin: 'light', hairStyle: 'ponytail', hairColor: 'blonde', outfit: 'black', accessory: 'none' },
+  { gender: 'male', skin: 'warm', hairStyle: 'short', hairColor: 'dark', outfit: 'olive', accessory: 'none' },
+  { gender: 'female', skin: 'warm', hairStyle: 'long', hairColor: 'brown', outfit: 'burgundy', accessory: 'glasses' },
+];
+
+// Distinct bot risk profiles (0.0 cautious -> 1.0 daring)
+export const DEFAULT_BOT_RISK = [0.5, 0.72, 0.42, 0.85];
 

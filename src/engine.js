@@ -1,5 +1,7 @@
 import {
   DEFAULT_BOT_NAMES,
+  DEFAULT_BOT_AVATARS,
+  DEFAULT_BOT_RISK,
   CONTRACT_LABELS_BG,
   SUIT_SYMBOLS,
 } from './constants.js';
@@ -78,6 +80,11 @@ export class BeloteEngine {
           name: s.name || DEFAULT_BOT_NAMES[i],
           isBot: Boolean(s.isBot),
           peerId: s.peerId || null,
+          avatar: s.avatar || DEFAULT_BOT_AVATARS[i],
+          riskFactor:
+            typeof s.riskFactor === 'number'
+              ? s.riskFactor
+              : DEFAULT_BOT_RISK[i] ?? 0.5,
         };
       }
       return {
@@ -85,6 +92,8 @@ export class BeloteEngine {
         name: DEFAULT_BOT_NAMES[i],
         isBot: i !== 0,
         peerId: null,
+        avatar: DEFAULT_BOT_AVATARS[i],
+        riskFactor: DEFAULT_BOT_RISK[i] ?? 0.5,
       };
     });
 
@@ -191,7 +200,7 @@ export class BeloteEngine {
     s.statusMessage = `Раздаване #${s.roundNumber} — Наддаване`;
     this.clearBubbles();
 
-    this.onEvent({ type: 'deal' });
+    this.onEvent({ type: 'deal', dealer: s.dealer });
     this.emitState();
     this.maybeTriggerBot();
   }
@@ -443,6 +452,21 @@ export class BeloteEngine {
         ? 'Висяща!'
         : `Край на раздаване #${s.roundNumber}`;
       this.onEvent({ type: 'round_over', result: s.lastRoundResult });
+
+      // Classic BG Belote saying when a bot goes inside early in the match!
+      if (
+        result.outcome === 'vatre' &&
+        s.seats[s.contractBidder]?.isBot &&
+        s.scores[0] < 50 &&
+        s.scores[1] < 50
+      ) {
+        this.onEvent({
+          type: 'bot_comment',
+          seat: s.contractBidder,
+          text: 'Първо вътре не е вътре! 😎',
+          kind: 'shout',
+        });
+      }
     }
 
     this.emitState();
@@ -531,6 +555,7 @@ export class BeloteEngine {
         seat: st.seat,
         name: st.name,
         isBot: st.isBot,
+        avatar: st.avatar,
         cardCount: s.hands[idx]?.length || 0,
       })),
       botDifficulty: s.botDifficulty,

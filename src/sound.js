@@ -124,6 +124,61 @@ class SoundManager {
     this.playTone(310, 0.11, 'sawtooth', 0.05, 0);
     this.playTone(235, 0.16, 'sawtooth', 0.05, 0.09);
   }
+
+  highFive() {
+    // Crisp high-five hand slap + upbeat victory chord!
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const bufLen = Math.floor(ctx.sampleRate * 0.06);
+    const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / bufLen, 1.8);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1100;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.24, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+
+    this.playTone(587.33, 0.14, 'triangle', 0.09, 0.05);
+    this.playTone(880.0, 0.22, 'triangle', 0.1, 0.12);
+  }
+
+  scribble() {
+    // Pen writing on paper notebook
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    for (let i = 0; i < 3; i++) {
+      const start = ctx.currentTime + i * 0.13;
+      const bufLen = Math.floor(ctx.sampleRate * 0.08);
+      const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let j = 0; j < bufLen; j++) {
+        data[j] = (Math.random() * 2 - 1) * 0.35;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 2600;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.05, start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.08);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(start);
+    }
+  }
 }
 
 export const sound = new SoundManager();

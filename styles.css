@@ -179,15 +179,102 @@ input[type="text"]:focus {
   color: #b4d4c3;
 }
 
-.name-row {
+.profile-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   margin-bottom: 12px;
 }
-.name-row label, .setting-group label, .drink-picker-row label {
+.avatar-preview-circle {
+  width: 78px;
+  height: 78px;
+  flex-shrink: 0;
+}
+.avatar-portrait-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.4));
+}
+.profile-fields {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.profile-fields label, .setting-group label, .drink-picker-row label {
   display: block;
   font-size: 0.84rem;
   color: #b8d8c8;
-  margin-bottom: 6px;
+  margin-bottom: 2px;
   font-weight: 600;
+}
+.avatar-toggle-btn {
+  align-self: flex-start;
+  font-size: 0.8rem;
+  padding: 5px 10px;
+}
+
+.avatar-creator {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(234, 179, 8, 0.25);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.av-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: #b8d8c8;
+  font-weight: 600;
+}
+.av-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.av-chip {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2f1e9;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.av-chip.active {
+  background: rgba(234, 179, 8, 0.26);
+  border-color: var(--gold);
+  color: #fef08a;
+}
+.av-swatches {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.av-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.av-swatch:hover {
+  transform: scale(1.12);
+}
+.av-swatch.active {
+  border-color: #fde047;
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.45);
+  transform: scale(1.14);
 }
 .drink-picker-row {
   margin-bottom: 16px;
@@ -552,7 +639,17 @@ input[type="text"]:focus {
   cursor: not-allowed;
 }
 
-/* ==================== FELT TABLE LAYOUT ==================== */
+/* ==================== 3D APARTMENT CANVAS & TABLE LAYOUT ==================== */
+.scene3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  transition: filter 0.35s ease;
+}
+
 .table-felt {
   flex: 1;
   position: relative;
@@ -565,6 +662,36 @@ input[type="text"]:focus {
     "bottom bottom bottom";
   padding: 8px 14px 10px;
   overflow: hidden;
+}
+
+.table-felt.scene3d-active .opponent-cards,
+.table-felt.scene3d-active #trick-slots {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.table-felt.scene3d-active .seat-top {
+  padding-top: 2px;
+}
+.table-felt.scene3d-active .seat-left {
+  justify-content: flex-start;
+  padding-top: 72px;
+}
+.table-felt.scene3d-active .seat-right {
+  justify-content: flex-start;
+  padding-top: 72px;
+}
+
+/* Notebook-zoom docked modal so the 3D handwritten notebook stays visible on the left! */
+.modal-backdrop.notebook-docked {
+  justify-content: flex-end;
+  padding-right: 22px;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.08) 0%, rgba(0, 0, 0, 0.45) 55%, rgba(0, 0, 0, 0.65) 100%);
+  backdrop-filter: none;
+}
+.modal-backdrop.notebook-docked .modal-box {
+  max-width: 390px;
+  background: rgba(12, 41, 27, 0.93);
 }
 
 .seat-zone {
@@ -1475,7 +1602,7 @@ input[type="text"]:focus {
 }
 
 /* Drunk Card Blur & Dizzy Sway */
-#my-hand, #trick-slots {
+#my-hand, #trick-slots, #scene3d-canvas {
   filter: blur(var(--card-blur, 0px));
   transition: filter 0.35s ease;
 }
@@ -1528,7 +1655,9 @@ input[type="text"]:focus {
   position: absolute;
   bottom: calc(100% + 10px);
   left: 0;
-  width: 224px;
+  width: 248px;
+  max-height: 64dvh;
+  overflow-y: auto;
   padding: 10px;
   border-radius: 16px;
   background: rgba(8, 28, 19, 0.96);
@@ -1544,14 +1673,32 @@ input[type="text"]:focus {
   font-weight: 800;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
+  margin-top: 9px;
+}
+.banter-group-title:first-child {
+  margin-top: 0;
+}
+.banter-group-title.shout {
+  color: #fde047;
 }
 .banter-group-title.praise {
   color: #86efac;
 }
 .banter-group-title.roast {
   color: #fca5a5;
-  margin-top: 10px;
+}
+
+.banter-opt.shout:hover {
+  background: rgba(234, 179, 8, 0.25);
+  border-color: #facc15;
+  transform: translateX(2px);
+}
+
+.banter-bubble.shout {
+  background: linear-gradient(135deg, #f59e0b, #b45309);
+  color: #fff;
+  border: 1.5px solid #fef08a;
 }
 
 .banter-list {

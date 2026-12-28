@@ -6,17 +6,22 @@ import {
   CONTRACT_SHORT_BG,
   SEAT_NAMES_BG,
   DEFAULT_BOT_NAMES,
+  DEFAULT_BOT_AVATARS,
+  DEFAULT_BOT_RISK,
+  DEFAULT_USER_AVATAR,
+  AVATAR_OPTIONS,
   DRINKS,
-  BANTER_PRAISE,
-  BANTER_ROAST,
+  BANTER_CATEGORIES,
   PARTNER_REPLIES_PRAISE,
   PARTNER_REPLIES_ROAST,
+  OPPONENT_REPLIES,
 } from './constants.js';
 import { teamOf, partnerOf, isTrumpSuit } from './rules.js';
 import { BeloteEngine } from './engine.js';
 import { MultiplayerManager } from './network.js';
 import { sound } from './sound.js';
 import { renderDrinkGlassSVG, renderChipsSVG } from './drinks-svg.js';
+import { renderAvatarPortraitSVG } from './avatar-preview.js';
 import {
   loadMatchRecords,
   recordMatch,
@@ -41,6 +46,7 @@ const appState = {
   lastSeenRound: 0,
   activeLeaderboardTab: 'solo',
   myDrinkId: 'beer',
+  myAvatar: { ...DEFAULT_USER_AVATAR },
   seatDrinks: [
     { drinkId: 'beer', level: 100 },
     { drinkId: 'wine', level: 100 },
@@ -49,11 +55,55 @@ const appState = {
   ],
   recentSipTimes: [],
   drunkLevel: 0,
+  drunkDialogueFired: false,
   banterTimers: [null, null, null, null],
   lastBanterAt: 0,
 };
 
 let engine = null;
+let scene3d = null;
+let scene3dLoading = false;
+
+async function ensureScene3D() {
+  if (scene3d || scene3dLoading) return scene3d;
+  const canvas = $('scene3d-canvas');
+  if (!canvas) return null;
+  scene3dLoading = true;
+  try {
+    const mod = await import('./scene3d.js');
+    scene3d = new mod.BeloteScene3D(canvas);
+    $('table-felt').classList.add('scene3d-active');
+    if (appState.currentView) {
+      syncScene3DFromView(appState.currentView);
+    }
+  } catch (err) {
+    console.warn('3D scene fallback to 2D:', err);
+  } finally {
+    scene3dLoading = false;
+  }
+  return scene3d;
+}
+
+function syncScene3DFromView(view) {
+  if (!scene3d || !view) return;
+  const viewerSeat = view.viewerSeat;
+  const seatsByRel = {};
+  const drinksByRel = {};
+  for (let rel = 0; rel < 4; rel++) {
+    const abs = (viewerSeat + rel) % 4;
+    seatsByRel[rel] = view.seats[abs];
+    drinksByRel[rel] = appState.seatDrinks[abs] || { drinkId: 'beer', level: 100 };
+  }
+  scene3d.syncSeats(seatsByRel, viewerSeat);
+  scene3d.syncDrinks(drinksByRel);
+  scene3d.syncTrickCards(view.currentTrick, viewerSeat, view.contract, view.trickWinnerPreview);
+  if (view.phase !== 'roundSummary' && view.phase !== 'matchOver') {
+    scene3d.updateNotebook(view.roundHistory, view.scores, teamOf(viewerSeat), false);
+    if (scene3d.cameraMode === 'notebook') {
+      scene3d.resetCamera();
+    }
+  }
+}
 const net = new MultiplayerManager({
   onLobbyUpdate: (lobby, mySeat) => {
     appState.lobby = lobby;
@@ -64,6 +114,7 @@ const net = new MultiplayerManager({
     const wasInMenu = appState.currentView === null;
     appState.currentView = view;
     showScreen('game');
+    ensureScene3D();
     if (wasInMenu && appState.mode === 'online_guest') {
       initTableDrinks();
     }
@@ -150,20 +201,41 @@ function getPlayerName() {
 
 function handleGameEventAudioAndToast(ev) {
   if (!ev) return;
-  if (ev.type === 'deal') sound.deal();
-  else if (ev.type === 'bid') sound.bid();
+  if (ev.type === 'deal') {
+    sound.deal();
+    if (scene3d) {
+      scene3d.resetCamera();
+      const dealerRel =
+        typeof ev.dealer === 'number'
+          ? (ev.dealer - getMyAbsSeat() + 4) % 4
+          : 0;
+      scene3d.animateDeal(dealerRel);
+    }
+  } else if (ev.type === 'bid') sound.bid();
   else if (ev.type === 'card_play') sound.cardPlay();
   else if (ev.type === 'trick_collect') {
     sound.trickCollect();
     maybeCasualTableSip();
-  }
-  else if (ev.type === 'belote') {
+  } else if (ev.type === 'belote') {
     sound.belote();
     showToast('👑 Белот! (+20)');
   } else if (ev.type === 'declaration') {
     sound.belote();
     showToast(`✨ Премия: ${ev.text}`);
+  } else if (ev.type === 'bot_comment') {
+    setTimeout(() => {
+      handleIncomingBanter({ seat: ev.seat, text: ev.text, kind: ev.kind || 'shout' });
+    }, 650);
   } else if (ev.type === 'round_over') {
+    sound.scribble();
+    if (scene3d && appState.currentView) {
+      const myTeam = teamOf(appState.currentView.viewerSeat);
+      scene3d.zoomToNotebook(
+        appState.currentView.roundHistory,
+        appState.currentView.scores,
+        myTeam
+      );
+    }
     if (appState.mode === 'solo' && engine?.state) {
       saveSoloProgress({
         playerName: engine.state.seats[0]?.name || getPlayerName(),
@@ -178,7 +250,25 @@ function handleGameEventAudioAndToast(ev) {
       refreshResumeButton();
     }
   } else if (ev.type === 'match_over') {
+    sound.highFive();
     sound.win();
+    if (scene3d && appState.currentView) {
+      const myTeam = teamOf(appState.currentView.viewerSeat);
+      const weWon = ev.winner === myTeam;
+      // 1) Celebratory 3D High-Five!
+      scene3d.animateHighFive(weWon);
+      // 2) Then zoom smoothly to the scorekeeper writing the final match score in the notebook!
+      setTimeout(() => {
+        if (scene3d && appState.currentView && appState.currentView.phase === 'matchOver') {
+          sound.scribble();
+          scene3d.zoomToNotebook(
+            appState.currentView.roundHistory,
+            appState.currentView.scores,
+            myTeam
+          );
+        }
+      }, 1750);
+    }
     if (ev.matchRecord) {
       const mode = appState.mode === 'solo' ? 'solo' : 'online';
       recordMatch({ ...ev.matchRecord, mode });
@@ -217,9 +307,13 @@ function initTableDrinks() {
   }
   appState.recentSipTimes = [];
   appState.drunkLevel = 0;
+  appState.drunkDialogueFired = false;
   applyDrunkVisuals();
   renderMyCup();
   renderOpponentCups();
+  if (scene3d && appState.currentView) {
+    syncScene3DFromView(appState.currentView);
+  }
 
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
     net.sendDrinkEvent({ action: 'select', drinkId: appState.myDrinkId, level: 100 });
@@ -317,6 +411,7 @@ function animateCupSip(rel) {
 function applyDrunkVisuals() {
   const hand = $('my-hand');
   const trick = $('trick-slots');
+  const canvas3d = $('scene3d-canvas');
   const chipsBtn = $('btn-eat-chips');
   if (!hand || !trick || !chipsBtn) return;
 
@@ -327,10 +422,35 @@ function applyDrunkVisuals() {
 
   hand.style.setProperty('--card-blur', `${blurPx}px`);
   trick.style.setProperty('--card-blur', `${(blurPx * 0.75).toFixed(2)}px`);
+  if (canvas3d) {
+    canvas3d.style.setProperty('--card-blur', `${(blurPx * 0.65).toFixed(2)}px`);
+  }
   hand.classList.toggle('drunk-sway', appState.drunkLevel >= 55);
 
   // Highlighted Chips button appears as soon as fast drinking blurs the cards!
   chipsBtn.classList.toggle('hidden', appState.drunkLevel < 35);
+}
+
+function triggerDrunkDialogue(drunkAbsSeat) {
+  const view = appState.currentView;
+  const drunkAvatar = view?.seats?.[drunkAbsSeat]?.avatar || appState.myAvatar;
+  const pronoun = drunkAvatar?.gender === 'female' ? 'Тая' : 'Тоя';
+  const partnerSeat = partnerOf(drunkAbsSeat);
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendBanter('Май ми стана лошо... 🤢', 'roast');
+    net.sendDrinkEvent({ action: 'drunk', gender: drunkAvatar?.gender || 'male' });
+  } else {
+    handleIncomingBanter({ seat: drunkAbsSeat, text: 'Май ми стана лошо... 🤢', kind: 'roast' });
+    setTimeout(() => {
+      if (!appState.currentView) return;
+      handleIncomingBanter({
+        seat: partnerSeat,
+        text: `${pronoun} пак се направи на боклук! 🤦`,
+        kind: 'roast',
+      });
+    }, 950);
+  }
 }
 
 function takeMySip() {
@@ -344,6 +464,7 @@ function takeMySip() {
     appState.seatDrinks[mySeat] = st;
     sound.pour();
     renderMyCup();
+    if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
     showToast(`Наля си нова чаша ${drink.name.toLowerCase()}!`);
     if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
       net.sendDrinkEvent({ action: 'refill', drinkId: st.drinkId, level: 100 });
@@ -357,6 +478,7 @@ function takeMySip() {
   sound.sip();
   animateCupSip(0);
   renderMyCup();
+  if (scene3d) scene3d.animateSip(0, st.level);
 
   // Detect fast drinking
   const now = Date.now();
@@ -371,6 +493,11 @@ function takeMySip() {
   appState.drunkLevel = Math.min(100, appState.drunkLevel + gain * drink.strength);
   applyDrunkVisuals();
 
+  if (appState.drunkLevel >= 35 && !appState.drunkDialogueFired) {
+    appState.drunkDialogueFired = true;
+    triggerDrunkDialogue(mySeat);
+  }
+
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
     net.sendDrinkEvent({ action: 'sip', drinkId: st.drinkId, level: st.level });
   }
@@ -379,9 +506,10 @@ function takeMySip() {
 function eatChipsToSoberUp() {
   sound.crunch();
   appState.drunkLevel = 0;
+  appState.drunkDialogueFired = false;
   appState.recentSipTimes = [];
   applyDrunkVisuals();
-  showToast('🍟 Хруп-хруп! Вече си свеж и виждаш ясно!');
+  showToast('Хруп-хруп! Вече си свеж и виждаш ясно!');
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
     net.sendDrinkEvent({ action: 'chips' });
   }
@@ -389,6 +517,23 @@ function eatChipsToSoberUp() {
 
 function handleIncomingDrinkEvent(payload) {
   if (!payload || typeof payload.seat !== 'number') return;
+  if (payload.action === 'drunk') {
+    if (appState.mode === 'online_host' && appState.currentView) {
+      const pSeat = partnerOf(payload.seat);
+      const pronoun = payload.gender === 'female' ? 'Тая' : 'Тоя';
+      setTimeout(() => {
+        if (!appState.currentView) return;
+        net.broadcastBanter({
+          seat: pSeat,
+          name: appState.currentView.seats[pSeat]?.name || 'Партньор',
+          text: `${pronoun} пак се направи на боклук! 🤦`,
+          kind: 'roast',
+        });
+      }, 950);
+    }
+    return;
+  }
+
   const viewerSeat = getMyAbsSeat();
   if (payload.seat === viewerSeat) return;
 
@@ -401,9 +546,12 @@ function handleIncomingDrinkEvent(payload) {
   const rel = (payload.seat - viewerSeat + 4) % 4;
   if (payload.action === 'sip') {
     animateCupSip(rel);
+    if (scene3d) scene3d.animateSip(rel, existing.level);
+  } else if (payload.action === 'select' || payload.action === 'refill') {
+    if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
   } else if (payload.action === 'chips') {
     const name = appState.currentView?.seats?.[payload.seat]?.name || 'Играч';
-    showToast(`🍟 ${name} хапна малко чипс!`);
+    showToast(`${name} хапна малко чипс!`);
   }
 }
 
@@ -411,7 +559,6 @@ function maybeCasualTableSip() {
   const view = appState.currentView;
   if (!view) return;
   const viewerSeat = view.viewerSeat;
-  // Occasionally let another seat at the table take a casual sip
   const botSeats = view.seats.filter((s) => s.isBot && s.seat !== viewerSeat);
   if (botSeats.length === 0 || Math.random() > 0.35) return;
   const chosen = botSeats[Math.floor(Math.random() * botSeats.length)];
@@ -421,6 +568,7 @@ function maybeCasualTableSip() {
   renderOpponentCups();
   const rel = (chosen.seat - viewerSeat + 4) % 4;
   animateCupSip(rel);
+  if (scene3d) scene3d.animateSip(rel, st.level);
 }
 
 function showBanterBubble(absSeat, text, kind = 'praise') {
@@ -432,32 +580,38 @@ function showBanterBubble(absSeat, text, kind = 'praise') {
   if (appState.banterTimers[rel]) {
     clearTimeout(appState.banterTimers[rel]);
   }
+  const styleClass = kind === 'roast' ? 'roast' : kind === 'shout' ? 'shout' : 'praise';
   el.textContent = text;
-  el.className = `banter-bubble ${kind === 'roast' ? 'roast' : 'praise'}`;
-  // Re-trigger pop animation
+  el.className = `banter-bubble ${styleClass}`;
   void el.offsetWidth;
 
   appState.banterTimers[rel] = setTimeout(() => {
     el.classList.add('hidden');
     appState.banterTimers[rel] = null;
-  }, 3200);
+  }, 3400);
 }
 
 function handleIncomingBanter(payload) {
   if (!payload || typeof payload.seat !== 'number' || !payload.text) return;
-  const kind = payload.kind === 'roast' ? 'roast' : 'praise';
+  const kind = payload.kind || 'praise';
   if (kind === 'roast') sound.roast();
   else sound.praise();
   showBanterBubble(payload.seat, payload.text, kind);
+  const senderName =
+    payload.name || appState.currentView?.seats?.[payload.seat]?.name || 'Играч';
+  appendChatMessage({ name: senderName, text: payload.text, system: false });
 }
 
-function triggerPartnerBanter(text, kind) {
+function triggerTableComment(text, categoryId) {
   const now = Date.now();
-  if (now - appState.lastBanterAt < 1200) return;
+  if (now - appState.lastBanterAt < 1100) return;
   appState.lastBanterAt = now;
 
   $('banter-popover').classList.add('hidden');
   const mySeat = getMyAbsSeat();
+  const isRoastLine =
+    categoryId === 'opponent' || text.includes('К\'во') || text.includes('Спиш');
+  const kind = categoryId === 'shout' ? 'shout' : isRoastLine ? 'roast' : 'praise';
 
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
     net.sendBanter(text, kind);
@@ -465,40 +619,120 @@ function triggerPartnerBanter(text, kind) {
     handleIncomingBanter({ seat: mySeat, text, kind });
   }
 
-  // If partner is a bot, let them fire back a witty Bulgarian Belote reply!
   const view = appState.currentView;
-  const pSeat = partnerOf(mySeat);
-  const partnerInfo = view?.seats?.[pSeat];
-  if (partnerInfo && partnerInfo.isBot) {
-    const pool = kind === 'roast' ? PARTNER_REPLIES_ROAST : PARTNER_REPLIES_PRAISE;
-    const reply = pool[Math.floor(Math.random() * pool.length)];
-    const replyKind = kind === 'roast' && Math.random() < 0.45 ? 'roast' : 'praise';
-    setTimeout(() => {
-      if (!appState.currentView) return;
-      if (appState.mode === 'online_host') {
-        net.broadcastBanter({ seat: pSeat, name: partnerInfo.name, text: reply, kind: replyKind });
-      } else if (appState.mode === 'solo') {
-        handleIncomingBanter({ seat: pSeat, text: reply, kind: replyKind });
-      }
-    }, 850 + Math.floor(Math.random() * 550));
+  if (!view) return;
+  if (categoryId === 'opponent') {
+    const oppSeats = [1, 3]
+      .map((off) => (mySeat + off) % 4)
+      .filter((s) => view.seats[s]?.isBot);
+    if (oppSeats.length > 0) {
+      const responder = oppSeats[Math.floor(Math.random() * oppSeats.length)];
+      const reply = OPPONENT_REPLIES[Math.floor(Math.random() * OPPONENT_REPLIES.length)];
+      setTimeout(() => {
+        if (!appState.currentView) return;
+        if (appState.mode === 'online_host') {
+          net.broadcastBanter({ seat: responder, name: view.seats[responder].name, text: reply, kind: 'roast' });
+        } else if (appState.mode === 'solo') {
+          handleIncomingBanter({ seat: responder, text: reply, kind: 'roast' });
+        }
+      }, 900 + Math.floor(Math.random() * 500));
+    }
+  } else {
+    const pSeat = partnerOf(mySeat);
+    const partnerInfo = view.seats[pSeat];
+    if (partnerInfo && partnerInfo.isBot) {
+      const pool = isRoastLine ? PARTNER_REPLIES_ROAST : PARTNER_REPLIES_PRAISE;
+      const reply = pool[Math.floor(Math.random() * pool.length)];
+      const replyKind = isRoastLine && Math.random() < 0.45 ? 'roast' : 'praise';
+      setTimeout(() => {
+        if (!appState.currentView) return;
+        if (appState.mode === 'online_host') {
+          net.broadcastBanter({ seat: pSeat, name: partnerInfo.name, text: reply, kind: replyKind });
+        } else if (appState.mode === 'solo') {
+          handleIncomingBanter({ seat: pSeat, text: reply, kind: replyKind });
+        }
+      }, 850 + Math.floor(Math.random() * 550));
+    }
   }
 }
 
 function renderBanterMenu() {
-  const fillList = (container, items, kind) => {
-    if (!container) return;
-    container.innerHTML = '';
-    for (const line of items) {
+  const box = $('banter-categories-box');
+  if (!box) return;
+  box.innerHTML = '';
+  for (const cat of BANTER_CATEGORIES) {
+    const title = document.createElement('div');
+    title.className = `banter-group-title ${cat.kind}`;
+    title.textContent = cat.title;
+    box.appendChild(title);
+
+    const list = document.createElement('div');
+    list.className = 'banter-list';
+    for (const line of cat.lines) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `banter-opt ${kind}`;
+      const isRoast = cat.id === 'opponent' || line.includes('К\'во') || line.includes('Спиш');
+      btn.className = `banter-opt ${cat.id === 'shout' ? 'shout' : isRoast ? 'roast' : 'praise'}`;
       btn.textContent = line;
-      btn.addEventListener('click', () => triggerPartnerBanter(line, kind));
-      container.appendChild(btn);
+      btn.addEventListener('click', () => triggerTableComment(line, cat.id));
+      list.appendChild(btn);
+    }
+    box.appendChild(list);
+  }
+}
+
+function saveMyAvatar() {
+  try {
+    localStorage.setItem('bgbelote_avatar', JSON.stringify(appState.myAvatar));
+  } catch {}
+}
+
+function renderAvatarCreator() {
+  $('menu-avatar-preview').innerHTML = renderAvatarPortraitSVG(appState.myAvatar);
+
+  const renderChips = (elId, items, field) => {
+    const el = $(elId);
+    if (!el) return;
+    el.innerHTML = '';
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `av-chip ${appState.myAvatar[field] === item.id ? 'active' : ''}`;
+      btn.textContent = item.label;
+      btn.addEventListener('click', () => {
+        appState.myAvatar[field] = item.id;
+        saveMyAvatar();
+        renderAvatarCreator();
+      });
+      el.appendChild(btn);
     }
   };
-  fillList($('banter-praise-list'), BANTER_PRAISE, 'praise');
-  fillList($('banter-roast-list'), BANTER_ROAST, 'roast');
+
+  const renderSwatches = (elId, items, field) => {
+    const el = $(elId);
+    if (!el) return;
+    el.innerHTML = '';
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.title = item.label;
+      btn.className = `av-swatch ${appState.myAvatar[field] === item.id ? 'active' : ''}`;
+      btn.style.backgroundColor = item.color;
+      btn.addEventListener('click', () => {
+        appState.myAvatar[field] = item.id;
+        saveMyAvatar();
+        renderAvatarCreator();
+      });
+      el.appendChild(btn);
+    }
+  };
+
+  renderChips('av-gender', AVATAR_OPTIONS.genders, 'gender');
+  renderSwatches('av-skin', AVATAR_OPTIONS.skins, 'skin');
+  renderChips('av-hair-style', AVATAR_OPTIONS.hairStyles, 'hairStyle');
+  renderSwatches('av-hair-color', AVATAR_OPTIONS.hairColors, 'hairColor');
+  renderSwatches('av-outfit', AVATAR_OPTIONS.outfits, 'outfit');
+  renderChips('av-accessory', AVATAR_OPTIONS.accessories, 'accessory');
 }
 
 /* ==================== ENGINE CONTROL ==================== */
@@ -535,13 +769,14 @@ function startSoloGame(resumeData = null) {
 
   createEngineForMode(false);
   showScreen('game');
+  ensureScene3D();
   initTableDrinks();
   engine.startMatch({
     seats: [
-      { name, isBot: false },
-      { name: DEFAULT_BOT_NAMES[1], isBot: true },
-      { name: DEFAULT_BOT_NAMES[2], isBot: true },
-      { name: DEFAULT_BOT_NAMES[3], isBot: true },
+      { name, isBot: false, avatar: { ...appState.myAvatar } },
+      { name: DEFAULT_BOT_NAMES[1], isBot: true, avatar: DEFAULT_BOT_AVATARS[1], riskFactor: DEFAULT_BOT_RISK[1] },
+      { name: DEFAULT_BOT_NAMES[2], isBot: true, avatar: DEFAULT_BOT_AVATARS[2], riskFactor: DEFAULT_BOT_RISK[2] },
+      { name: DEFAULT_BOT_NAMES[3], isBot: true, avatar: DEFAULT_BOT_AVATARS[3], riskFactor: DEFAULT_BOT_RISK[3] },
     ],
     botDifficulty: 'realistic',
     noEndOnValat: resumeData ? resumeData.noEndOnValat : $('solo-no-end-valat').checked,
@@ -558,12 +793,15 @@ function startOnlineMatch() {
 
   createEngineForMode(true);
   showScreen('game');
+  ensureScene3D();
   initTableDrinks();
   engine.startMatch({
-    seats: net.lobby.seats.map((s) => ({
+    seats: net.lobby.seats.map((s, idx) => ({
       name: s.name,
       isBot: s.isBot,
       peerId: s.peerId,
+      avatar: s.avatar || DEFAULT_BOT_AVATARS[idx],
+      riskFactor: DEFAULT_BOT_RISK[idx],
     })),
     botDifficulty: 'realistic',
     noEndOnValat: net.lobby.noEndOnValat,
@@ -853,15 +1091,31 @@ function renderGameView(view) {
     handEl.appendChild(cardEl);
   }
 
-  // 7) Round Summary / Match Over Modal
+  // 7) Sync 3D Apartment Scene + Round Summary / Match Over Modal
   renderMyCup();
   renderOpponentCups();
+  syncScene3DFromView(view);
 
   const roundModal = $('modal-round');
-  if (view.phase === 'roundSummary' || view.phase === 'matchOver') {
+  if (view.phase === 'roundSummary') {
     renderRoundModal(view);
+    roundModal.classList.toggle('notebook-docked', Boolean(scene3d));
     roundModal.classList.remove('hidden');
+  } else if (view.phase === 'matchOver') {
+    renderRoundModal(view);
+    roundModal.classList.toggle('notebook-docked', Boolean(scene3d));
+    // Give the celebratory 3D High-Five a moment on clear screen before docking the victory modal
+    if (scene3d && roundModal.classList.contains('hidden')) {
+      setTimeout(() => {
+        if (appState.currentView?.phase === 'matchOver') {
+          roundModal.classList.remove('hidden');
+        }
+      }, 1500);
+    } else {
+      roundModal.classList.remove('hidden');
+    }
   } else {
+    roundModal.classList.remove('notebook-docked');
     roundModal.classList.add('hidden');
   }
 }
@@ -1243,7 +1497,7 @@ function switchTab(tabName) {
 }
 
 function initUI() {
-  // Restore saved player name & drink
+  // Restore saved player name, drink & avatar
   try {
     const saved = localStorage.getItem('bgbelote_name');
     if (saved) $('player-name-input').value = saved;
@@ -1251,12 +1505,21 @@ function initUI() {
     if (savedDrink && DRINKS.some((d) => d.id === savedDrink)) {
       appState.myDrinkId = savedDrink;
     }
+    const savedAv = localStorage.getItem('bgbelote_avatar');
+    if (savedAv) {
+      appState.myAvatar = { ...DEFAULT_USER_AVATAR, ...JSON.parse(savedAv) };
+    }
   } catch {}
 
+  renderAvatarCreator();
   renderDrinkPickers();
   renderBanterMenu();
   $('chips-icon-slot').innerHTML = renderChipsSVG();
   refreshResumeButton();
+
+  $('btn-toggle-avatar').addEventListener('click', () => {
+    $('avatar-creator-panel').classList.toggle('hidden');
+  });
 
   // Partner banter popover toggle
   $('btn-banter').addEventListener('click', (e) => {
@@ -1323,6 +1586,7 @@ function initUI() {
       await net.createRoom(getPlayerName(), {
         botDifficulty: 'realistic',
         noEndOnValat: $('host-no-end-valat').checked,
+        avatar: { ...appState.myAvatar },
       });
     } catch {
       // Error already shown via callback
@@ -1361,7 +1625,7 @@ function initUI() {
     const btn = $('btn-join-room');
     btn.disabled = true;
     try {
-      await net.joinRoom(code, getPlayerName());
+      await net.joinRoom(code, getPlayerName(), { ...appState.myAvatar });
       appState.mode = 'online_guest';
       switchTab('host'); // Show shared lobby view
     } catch {
@@ -1477,7 +1741,9 @@ function exitToMenu() {
   appState.lobby = null;
   appState.currentView = null;
   appState.drunkLevel = 0;
+  appState.drunkDialogueFired = false;
   appState.recentSipTimes = [];
+  if (scene3d) scene3d.resetCamera();
   applyDrunkVisuals();
   $('table-drink-popover').classList.add('hidden');
   $('banter-popover').classList.add('hidden');

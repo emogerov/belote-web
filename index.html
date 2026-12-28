@@ -6,6 +6,13 @@
   <title>Български Белот</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2288%22>🃏</text></svg>" />
   <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js"
+      }
+    }
+  </script>
   <!-- PeerJS for 100% static GitHub Pages WebRTC online multiplayer -->
   <script defer src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="module" src="./src/main.js"></script>
@@ -26,9 +33,40 @@
           <p class="subtitle">Класическа игра до 151 &bull; Офлайн или с приятели онлайн</p>
         </header>
 
-        <div class="name-row">
-          <label for="player-name-input">Твоето име</label>
-          <input id="player-name-input" type="text" maxlength="18" placeholder="Играч" autocomplete="nickname" />
+        <div class="profile-row">
+          <div id="menu-avatar-preview" class="avatar-preview-circle"></div>
+          <div class="profile-fields">
+            <label for="player-name-input">Твоето име</label>
+            <input id="player-name-input" type="text" maxlength="18" placeholder="Играч" autocomplete="nickname" />
+            <button id="btn-toggle-avatar" type="button" class="btn btn-ghost btn-sm avatar-toggle-btn">✨ Направи си геройче</button>
+          </div>
+        </div>
+
+        <div id="avatar-creator-panel" class="avatar-creator hidden">
+          <div class="av-row">
+            <span>Пол</span>
+            <div id="av-gender" class="av-chips"></div>
+          </div>
+          <div class="av-row">
+            <span>Кожа</span>
+            <div id="av-skin" class="av-swatches"></div>
+          </div>
+          <div class="av-row">
+            <span>Прическа</span>
+            <div id="av-hair-style" class="av-chips"></div>
+          </div>
+          <div class="av-row">
+            <span>Цвят коса</span>
+            <div id="av-hair-color" class="av-swatches"></div>
+          </div>
+          <div class="av-row">
+            <span>Облекло</span>
+            <div id="av-outfit" class="av-swatches"></div>
+          </div>
+          <div class="av-row">
+            <span>Аксесоар</span>
+            <div id="av-accessory" class="av-chips"></div>
+          </div>
         </div>
 
         <div class="drink-picker-row">
@@ -162,8 +200,9 @@
         </div>
       </header>
 
-      <!-- FELT TABLE -->
-      <main class="table-felt">
+      <!-- 3D APARTMENT TABLE -->
+      <main id="table-felt" class="table-felt">
+        <canvas id="scene3d-canvas" class="scene3d-canvas"></canvas>
         <!-- TOP SEAT (Partner) -->
         <div class="seat-zone seat-top" data-rel="2">
           <div class="seat-header-row">
@@ -269,17 +308,14 @@
           </div>
         </div>
 
-        <!-- PARTNER BANTER DOCK (BOTTOM-LEFT) -->
+        <!-- PARTNER & TABLE COMMENTS DOCK (BOTTOM-LEFT) -->
         <div id="banter-dock" class="banter-dock">
           <div id="banter-popover" class="banter-popover hidden">
-            <div class="banter-group-title praise">Похвали съотборника</div>
-            <div id="banter-praise-list" class="banter-list"></div>
-            <div class="banter-group-title roast">Закачки</div>
-            <div id="banter-roast-list" class="banter-list"></div>
+            <div id="banter-categories-box"></div>
           </div>
-          <button id="btn-banter" class="banter-trigger-btn" type="button" title="Репликирай съотборника">
+          <button id="btn-banter" class="banter-trigger-btn" type="button" title="Коментар на масата">
             <span class="banter-icon">🗣️</span>
-            <span class="banter-text">Реплика</span>
+            <span class="banter-text">Коментар</span>
           </button>
         </div>
 
