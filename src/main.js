@@ -1,0 +1,1103 @@
+import {
+  SUIT_SYMBOLS,
+  SUIT_NAMES_BG,
+  SUIT_COLORS,
+  CONTRACT_LABELS_BG,
+  CONTRACT_SHORT_BG,
+  SEAT_NAMES_BG,
+  DEFAULT_BOT_NAMES,
+} from './constants.js';
+import { teamOf, isTrumpSuit } from './rules.js';
+import { BeloteEngine } from './engine.js';
+import { MultiplayerManager } from './network.js';
+import { sound } from './sound.js';
+import {
+  loadMatchRecords,
+  recordMatch,
+  mergeOnlineMatchRecords,
+  getOnlineMatchRecords,
+  clearMatchRecords,
+  computeLeaderboard,
+  saveSoloProgress,
+  loadSoloProgress,
+  clearSoloProgress,
+} from './storage.js';
+
+const $ = (id) => document.getElementById(id);
+
+const appState = {
+  mode: 'menu', // 'menu' | 'solo' | 'online_host' | 'online_guest'
+  currentView: null,
+  lobby: null,
+  myLobbySeat: 0,
+  declareAnnouncements: true,
+  declareBelote: true,
+  lastSeenRound: 0,
+  activeLeaderboardTab: 'solo',
+};
+
+let engine = null;
+const net = new MultiplayerManager({
+  onLobbyUpdate: (lobby, mySeat) => {
+    appState.lobby = lobby;
+    appState.myLobbySeat = mySeat;
+    renderLobby();
+  },
+  onGameView: (view) => {
+    appState.currentView = view;
+    showScreen('game');
+    renderGameView(view);
+  },
+  onGameEvent: (event) => {
+    handleGameEventAudioAndToast(event);
+  },
+  onChat: (payload) => {
+    appendChatMessage(payload);
+    if (!payload.system && $('chat-drawer').classList.contains('hidden')) {
+      showToast(`💬 ${payload.name}: ${payload.text}`);
+    }
+  },
+  onStatus: (msg) => {
+    setMenuStatus(msg, 'ok');
+  },
+  onError: (msg) => {
+    setMenuStatus(msg, 'error');
+    showToast(`⚠️ ${msg}`);
+  },
+  onActionFromGuest: (seat, payload) => {
+    handleHostAction(seat, payload);
+  },
+  onGuestDisconnected: (seat, leftName, botName) => {
+    showToast(`⚠️ ${leftName} напусна. ${botName} пое мястото!`);
+    if (engine && engine.state) {
+      engine.setSeatAsBot(seat, botName);
+      net.broadcastGameState(engine);
+    }
+  },
+  onLeaderboardSync: (incomingRecords) => {
+    mergeOnlineMatchRecords(incomingRecords);
+    if (!$('modal-leaderboard').classList.contains('hidden')) {
+      renderLeaderboard();
+    }
+  },
+  getLocalOnlineRecords: () => getOnlineMatchRecords(),
+});
+
+/* ==================== HELPERS ==================== */
+function showToast(text) {
+  const container = $('toast-container');
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.25s ease';
+    setTimeout(() => el.remove(), 260);
+  }, 2600);
+}
+
+function setMenuStatus(msg, type = 'ok') {
+  const el = $('menu-status');
+  if (!msg) {
+    el.classList.add('hidden');
+    return;
+  }
+  el.textContent = msg;
+  el.className = `menu-status ${type}`;
+}
+
+function showScreen(name) {
+  $('menu-screen').classList.toggle('hidden', name !== 'menu');
+  $('game-screen').classList.toggle('hidden', name !== 'game');
+}
+
+function getPlayerName() {
+  const raw = $('player-name-input').value.trim();
+  const name = raw || 'Играч';
+  try {
+    localStorage.setItem('bgbelote_name', name);
+  } catch {}
+  return name;
+}
+
+function handleGameEventAudioAndToast(ev) {
+  if (!ev) return;
+  if (ev.type === 'deal') sound.deal();
+  else if (ev.type === 'bid') sound.bid();
+  else if (ev.type === 'card_play') sound.cardPlay();
+  else if (ev.type === 'trick_collect') sound.trickCollect();
+  else if (ev.type === 'belote') {
+    sound.belote();
+    showToast('👑 Белот! (+20)');
+  } else if (ev.type === 'declaration') {
+    sound.belote();
+    showToast(`✨ Премия: ${ev.text}`);
+  } else if (ev.type === 'round_over') {
+    if (appState.mode === 'solo' && engine?.state) {
+      saveSoloProgress({
+        playerName: engine.state.seats[0]?.name || getPlayerName(),
+        scores: [...engine.state.scores],
+        hangingPoints: engine.state.hangingPoints,
+        roundNumber: engine.state.roundNumber,
+        dealer: engine.state.dealer,
+        roundHistory: engine.state.roundHistory,
+        noEndOnValat: engine.state.noEndOnValat,
+        savedAt: Date.now(),
+      });
+      refreshResumeButton();
+    }
+  } else if (ev.type === 'match_over') {
+    sound.win();
+    if (ev.matchRecord) {
+      const mode = appState.mode === 'solo' ? 'solo' : 'online';
+      recordMatch({ ...ev.matchRecord, mode });
+      if (mode === 'solo') {
+        clearSoloProgress();
+        refreshResumeButton();
+      } else if (appState.mode === 'online_host') {
+        net.broadcastLeaderboardSync(getOnlineMatchRecords());
+      }
+    }
+  }
+}
+
+/* ==================== ENGINE CONTROL ==================== */
+function createEngineForMode(isOnlineHost) {
+  if (engine) engine.clearTimers();
+  engine = new BeloteEngine({
+    onStateChange: (eng) => {
+      if (isOnlineHost) {
+        net.broadcastGameState(eng);
+      } else {
+        appState.currentView = eng.getPlayerView(0);
+        renderGameView(appState.currentView);
+      }
+    },
+    onEvent: (ev) => {
+      if (isOnlineHost) {
+        net.broadcastEvent(ev);
+      } else {
+        handleGameEventAudioAndToast(ev);
+      }
+    },
+  });
+}
+
+function startSoloGame(resumeData = null) {
+  const name = resumeData?.playerName || getPlayerName();
+  if (!resumeData) {
+    clearSoloProgress();
+    refreshResumeButton();
+  }
+  appState.mode = 'solo';
+  $('btn-chat-toggle').classList.add('hidden');
+  $('chat-drawer').classList.add('hidden');
+
+  createEngineForMode(false);
+  showScreen('game');
+  engine.startMatch({
+    seats: [
+      { name, isBot: false },
+      { name: DEFAULT_BOT_NAMES[1], isBot: true },
+      { name: DEFAULT_BOT_NAMES[2], isBot: true },
+      { name: DEFAULT_BOT_NAMES[3], isBot: true },
+    ],
+    botDifficulty: 'realistic',
+    noEndOnValat: resumeData ? resumeData.noEndOnValat : $('solo-no-end-valat').checked,
+    resume: resumeData,
+  });
+}
+
+function startOnlineMatch() {
+  if (net.role !== 'host' || !net.lobby) return;
+  appState.mode = 'online_host';
+  net.lobby.started = true;
+  net.broadcastLobby();
+  $('btn-chat-toggle').classList.remove('hidden');
+
+  createEngineForMode(true);
+  showScreen('game');
+  engine.startMatch({
+    seats: net.lobby.seats.map((s) => ({
+      name: s.name,
+      isBot: s.isBot,
+      peerId: s.peerId,
+    })),
+    botDifficulty: 'realistic',
+    noEndOnValat: net.lobby.noEndOnValat,
+  });
+}
+
+function handleHostAction(seat, payload) {
+  if (!engine || !payload) return;
+  if (payload.type === 'bid') {
+    engine.submitBid(seat, payload.action);
+  } else if (payload.type === 'play') {
+    engine.submitPlay(seat, payload.cardId, {
+      declareAnnouncements: payload.declareAnnouncements,
+      declareBelote: payload.declareBelote,
+    });
+  } else if (payload.type === 'next_round') {
+    if (engine.state && engine.state.phase === 'roundSummary') {
+      engine.startNextRound();
+    }
+  } else if (payload.type === 'rematch') {
+    if (engine.state && engine.state.phase === 'matchOver') {
+      engine.startMatch({
+        seats: engine.state.seats,
+        botDifficulty: engine.state.botDifficulty,
+        noEndOnValat: engine.state.noEndOnValat,
+      });
+    }
+  }
+}
+
+function dispatchPlayerAction(payload) {
+  if (appState.mode === 'online_guest') {
+    net.sendActionToHost(payload);
+  } else if (appState.mode === 'online_host') {
+    handleHostAction(net.mySeat, payload);
+  } else if (appState.mode === 'solo') {
+    handleHostAction(0, payload);
+  }
+}
+
+/* ==================== RENDERING CARDS & GAME TABLE ==================== */
+function createCardElement(card, options = {}) {
+  const {
+    contract = null,
+    playable = false,
+    dimUnplayable = false,
+    isBeloteCard = false,
+    isLeadCard = false,
+    animateDrop = false,
+    onClick = null,
+  } = options;
+
+  const el = document.createElement('div');
+  const isRed = SUIT_COLORS[card.suit] === 'red';
+  const isTrump = contract ? isTrumpSuit(card.suit, contract) : false;
+
+  el.className = 'playing-card';
+  if (isRed) el.classList.add('red');
+  if (isTrump) el.classList.add('trump-card');
+  if (playable) el.classList.add('playable');
+  if (dimUnplayable) el.classList.add('unplayable');
+  if (animateDrop) el.classList.add('played-anim');
+
+  const sym = SUIT_SYMBOLS[card.suit];
+  el.innerHTML = `
+    <div class="card-corner top">
+      <span class="card-rank">${card.rank}</span>
+      <span class="card-suit-sm">${sym}</span>
+    </div>
+    <div class="card-center-suit">${sym}</div>
+    <div class="card-corner bottom">
+      <span class="card-rank">${card.rank}</span>
+      <span class="card-suit-sm">${sym}</span>
+    </div>
+    ${isBeloteCard ? '<span class="belote-tag" title="Белот (+20)">Б</span>' : ''}
+    ${isLeadCard ? '<span class="lead-card-tag" title="Първа карта в ръката (искана боя)">1-ви</span>' : ''}
+  `;
+
+  if (playable && onClick) {
+    el.addEventListener('click', () => onClick(card));
+  }
+  return el;
+}
+
+function renderGameView(view) {
+  if (!view) return;
+  const viewerSeat = view.viewerSeat;
+  const myTeam = teamOf(viewerSeat);
+  const oppTeam = 1 - myTeam;
+
+  if (view.roundNumber !== appState.lastSeenRound) {
+    appState.lastSeenRound = view.roundNumber;
+    $('chk-declare-ann').checked = true;
+    $('chk-declare-belote').checked = true;
+  }
+
+  // 1) Top HUD scores & contract
+  $('score-us').textContent = view.scores[myTeam];
+  $('score-them').textContent = view.scores[oppTeam];
+
+  const hangingBadge = $('hanging-badge');
+  if (view.hangingPoints > 0) {
+    hangingBadge.textContent = `Висяща +${view.hangingPoints}`;
+    hangingBadge.classList.remove('hidden');
+  } else {
+    hangingBadge.classList.add('hidden');
+  }
+
+  const contractPill = $('contract-pill');
+  if (view.contract) {
+    const bidderName = view.seats[view.contractBidder]?.name || '';
+    $('contract-text').textContent = `${CONTRACT_LABELS_BG[view.contract]} (${bidderName})`;
+    const multEl = $('contract-mult');
+    if (view.multiplier === 4) {
+      multEl.textContent = '×4 РЕКОНТРА';
+      multEl.classList.remove('hidden');
+    } else if (view.multiplier === 2) {
+      multEl.textContent = '×2 КОНТРА';
+      multEl.classList.remove('hidden');
+    } else {
+      multEl.classList.add('hidden');
+    }
+    contractPill.classList.remove('hidden');
+  } else {
+    contractPill.classList.add('hidden');
+  }
+
+  $('status-banner').textContent = view.statusMessage || `Раздаване #${view.roundNumber}`;
+  $('btn-last-trick').disabled = !view.lastTrick;
+
+  if (appState.mode === 'online_guest') {
+    $('btn-chat-toggle').classList.remove('hidden');
+  }
+
+  // 2) Render all 4 seats relative to viewerSeat (0=bottom, 1=right, 2=top, 3=left)
+  for (let rel = 0; rel < 4; rel++) {
+    const absSeat = (viewerSeat + rel) % 4;
+    const seatInfo = view.seats[absSeat];
+    const badge = $(`badge-rel-${rel}`);
+    const nameEl = $(`name-rel-${rel}`);
+    const metaEl = $(`meta-rel-${rel}`);
+    const dealerEl = $(`dealer-rel-${rel}`);
+    const bubbleEl = $(`bubble-rel-${rel}`);
+
+    nameEl.textContent = rel === 0 ? `${seatInfo.name} (Ти)` : seatInfo.name;
+    metaEl.textContent = seatInfo.isBot ? '🤖' : rel === 2 ? 'Партньор' : '';
+
+    badge.classList.toggle(
+      'active-turn',
+      (view.phase === 'bidding' || view.phase === 'playing') &&
+        view.currentSeat === absSeat
+    );
+    badge.classList.toggle('partner-team', teamOf(absSeat) === myTeam);
+    badge.classList.toggle('opp-team', teamOf(absSeat) !== myTeam);
+    dealerEl.classList.toggle('hidden', view.dealer !== absSeat);
+
+    const bubble = view.actionBubbles?.[absSeat];
+    if (bubble) {
+      bubbleEl.textContent = bubble.text;
+      bubbleEl.className = `action-bubble ${bubble.tone || 'info'}`;
+    } else {
+      bubbleEl.classList.add('hidden');
+    }
+
+    // Opponent card backs
+    if (rel !== 0) {
+      const cardsBox = $(`cards-rel-${rel}`);
+      cardsBox.innerHTML = '';
+      for (let i = 0; i < seatInfo.cardCount; i++) {
+        const back = document.createElement('div');
+        back.className = 'card-back';
+        cardsBox.appendChild(back);
+      }
+    }
+  }
+
+  // 3) Render Center Trick Slots
+  for (let rel = 0; rel < 4; rel++) {
+    const slot = $(`trick-rel-${rel}`);
+    slot.innerHTML = '';
+    slot.classList.remove('trick-winner');
+  }
+  view.currentTrick.forEach((play, idx) => {
+    const rel = (play.seat - viewerSeat + 4) % 4;
+    const slot = $(`trick-rel-${rel}`);
+    const cardEl = createCardElement(play.card, {
+      contract: view.contract,
+      isLeadCard: idx === 0,
+      animateDrop: true,
+    });
+    slot.appendChild(cardEl);
+    if (view.trickWinnerPreview === play.seat) {
+      slot.classList.add('trick-winner');
+    }
+  });
+
+  // Lead suit indicator pill
+  const leadPill = $('lead-suit-pill');
+  if (view.currentTrick.length > 0 && (view.phase === 'playing' || view.phase === 'trickPause')) {
+    const leadPlay = view.currentTrick[0];
+    const leadSuit = leadPlay.card.suit;
+    const colorClass = SUIT_COLORS[leadSuit] === 'red' ? 'suit-red' : 'suit-black';
+    const leaderName = view.seats[leadPlay.seat]?.name || '';
+    leadPill.innerHTML = `Искана: <span class="${colorClass}">${SUIT_SYMBOLS[leadSuit]} ${SUIT_NAMES_BG[leadSuit]}</span> <small>(${leaderName})</small>`;
+    leadPill.classList.remove('hidden');
+  } else {
+    leadPill.classList.add('hidden');
+  }
+
+  const tricksCounter = $('tricks-counter');
+  if (view.phase === 'playing' || view.phase === 'trickPause') {
+    $('tricks-us').textContent = view.tricksWonCount[myTeam];
+    $('tricks-them').textContent = view.tricksWonCount[oppTeam];
+    tricksCounter.classList.remove('hidden');
+  } else {
+    tricksCounter.classList.add('hidden');
+  }
+
+  // 4) Bidding Panel
+  const biddingPanel = $('bidding-panel');
+  const isMyBidTurn = view.phase === 'bidding' && view.currentSeat === viewerSeat;
+  if (isMyBidTurn) {
+    biddingPanel.classList.remove('hidden');
+    const highest = view.bidding?.contract;
+    const mult = view.bidding?.multiplier || 1;
+    $('bidding-title').textContent = highest
+      ? `Текуща обява: ${CONTRACT_LABELS_BG[highest]}${mult === 2 ? ' (Контра)' : mult === 4 ? ' (Реконтра)' : ''}`
+      : 'Твой ред за обявяване (на 5 карти)';
+
+    const legalSet = new Set(view.legalBids);
+    biddingPanel.querySelectorAll('.bid-btn').forEach((btn) => {
+      const bidKey = btn.dataset.bid;
+      if (bidKey === 'kontra' || bidKey === 'rekontra') {
+        btn.classList.toggle('hidden', !legalSet.has(bidKey));
+        btn.disabled = !legalSet.has(bidKey);
+      } else {
+        btn.disabled = !legalSet.has(bidKey);
+      }
+    });
+  } else {
+    biddingPanel.classList.add('hidden');
+  }
+
+  // 5) Declaration & Belote Toggles above Hand
+  const declareBar = $('declare-bar');
+  const annWrap = $('toggle-ann-wrap');
+  const beloteWrap = $('toggle-belote-wrap');
+  const hasAnn = view.myPendingDeclarations && view.myPendingDeclarations.length > 0;
+  const hasBelote = view.beloteCardIds && view.beloteCardIds.length > 0;
+
+  if (hasAnn) {
+    const label = view.myPendingDeclarations
+      .map((d) => `${d.label} (+${d.points})`)
+      .join(' + ');
+    $('txt-declare-ann').textContent = `Обяви: ${label}`;
+    annWrap.classList.remove('hidden');
+  } else {
+    annWrap.classList.add('hidden');
+  }
+  beloteWrap.classList.toggle('hidden', !hasBelote);
+  declareBar.classList.toggle('hidden', !hasAnn && !hasBelote);
+
+  // 6) Render My Hand
+  const handEl = $('my-hand');
+  handEl.innerHTML = '';
+  const isMyPlayTurn = view.phase === 'playing' && view.currentSeat === viewerSeat;
+  const legalPlaySet = new Set(view.legalPlays || []);
+  const beloteSet = new Set(view.beloteCardIds || []);
+
+  for (const card of view.myHand) {
+    const playable = isMyPlayTurn && legalPlaySet.has(card.id);
+    const dimUnplayable = isMyPlayTurn && !playable;
+    const cardEl = createCardElement(card, {
+      contract: view.contract,
+      playable,
+      dimUnplayable,
+      isBeloteCard: beloteSet.has(card.id),
+      onClick: (clickedCard) => {
+        dispatchPlayerAction({
+          type: 'play',
+          cardId: clickedCard.id,
+          declareAnnouncements: $('chk-declare-ann').checked,
+          declareBelote: $('chk-declare-belote').checked,
+        });
+      },
+    });
+    handEl.appendChild(cardEl);
+  }
+
+  // 7) Round Summary / Match Over Modal
+  const roundModal = $('modal-round');
+  if (view.phase === 'roundSummary' || view.phase === 'matchOver') {
+    renderRoundModal(view);
+    roundModal.classList.remove('hidden');
+  } else {
+    roundModal.classList.add('hidden');
+  }
+}
+
+function renderRoundModal(view) {
+  const r = view.lastRoundResult;
+  if (!r) return;
+  const myTeam = teamOf(view.viewerSeat);
+  const oppTeam = 1 - myTeam;
+  const isMatchOver = view.phase === 'matchOver';
+
+  const titleEl = $('round-modal-title');
+  const badgeEl = $('round-modal-badge');
+
+  if (isMatchOver) {
+    const weWon = view.matchWinner === myTeam;
+    titleEl.textContent = weWon ? '🏆 ПОБЕДА!' : 'Край на играта';
+    badgeEl.textContent = weWon
+      ? `Спечелихте мача с ${view.scores[myTeam]} : ${view.scores[oppTeam]}!`
+      : `Загубихте мача с ${view.scores[myTeam]} : ${view.scores[oppTeam]}`;
+    badgeEl.className = `outcome-badge ${weWon ? 'win' : 'vatre'}`;
+  } else {
+    titleEl.textContent = `Раздаване #${r.roundNumber} — ${CONTRACT_LABELS_BG[r.contract]}`;
+    if (r.isValat) {
+      badgeEl.textContent =
+        r.valatTeam === myTeam ? '🔥 ВАЛАТ за Ние! (+90)' : '💀 ВАЛАТ за Вие! (+90)';
+      badgeEl.className = `outcome-badge ${r.valatTeam === myTeam ? 'gold' : 'vatre'}`;
+    } else if (r.outcome === 'vatre') {
+      const weWereInside = r.contractTeam === myTeam;
+      badgeEl.textContent = weWereInside ? '😬 ВЪТРЕ! Противниците взимат всичко' : '🎉 Противниците са ВЪТРЕ!';
+      badgeEl.className = `outcome-badge ${weWereInside ? 'vatre' : 'win'}`;
+    } else if (r.outcome === 'hanging') {
+      badgeEl.textContent = `⚖️ ВИСЯЩА! (+${r.newHangingPoints} чакат следващото раздаване)`;
+      badgeEl.className = 'outcome-badge gold';
+    } else {
+      badgeEl.textContent =
+        r.multiplier > 1
+          ? `Изкарана игра (×${r.multiplier})!`
+          : 'Успешна игра';
+      badgeEl.className = 'outcome-badge win';
+    }
+  }
+
+  const multText = r.multiplier === 4 ? ' (Реконтра ×4)' : r.multiplier === 2 ? ' (Контра ×2)' : '';
+  const bidderName = view.seats[r.contractBidder]?.name || '';
+  const declRow =
+    r.declPts[myTeam] > 0 || r.declPts[oppTeam] > 0
+      ? `<tr><td>Премии (Терца/50/100/Каре)</td><td>+${r.declPts[myTeam]}</td><td>+${r.declPts[oppTeam]}</td></tr>`
+      : '';
+  const beloteRow =
+    r.belotePts[myTeam] > 0 || r.belotePts[oppTeam] > 0
+      ? `<tr><td>Белот</td><td>+${r.belotePts[myTeam]}</td><td>+${r.belotePts[oppTeam]}</td></tr>`
+      : '';
+  const noEndValatNote =
+    !isMatchOver && r.isValat && (view.scores[0] >= 151 || view.scores[1] >= 151)
+      ? `<p class="hint center-text">⚡ Играта не свършва на валат — играе се още едно раздаване!</p>`
+      : '';
+
+  const ptsUs = r.cardPts[myTeam] + r.last10[myTeam];
+  const ptsThem = r.cardPts[oppTeam] + r.last10[oppTeam];
+  const ptsUsLabel = r.contract === 'no_trump' ? `${ptsUs} (×2 = ${ptsUs * 2})` : `${ptsUs}`;
+  const ptsThemLabel = r.contract === 'no_trump' ? `${ptsThem} (×2 = ${ptsThem * 2})` : `${ptsThem}`;
+
+  $('round-modal-body').innerHTML = `
+    <p class="hint">Обявил: <strong>${bidderName}</strong> — ${CONTRACT_LABELS_BG[r.contract]}${multText}</p>
+    <table class="summary-table">
+      <thead>
+        <tr><th>Показател</th><th>Ние</th><th>Вие</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Ръце (от 8)</td><td>${r.tricksWon[myTeam]}</td><td>${r.tricksWon[oppTeam]}</td></tr>
+        <tr><td>Карти + последно 10</td><td>${ptsUsLabel}</td><td>${ptsThemLabel}</td></tr>
+        ${declRow}
+        ${beloteRow}
+        <tr><td>Спечелени точки</td><td><strong>+${r.awarded[myTeam]}</strong></td><td><strong>+${r.awarded[oppTeam]}</strong></td></tr>
+        <tr class="total-row"><td>Общ резултат (до 151)</td><td>${view.scores[myTeam]}</td><td>${view.scores[oppTeam]}</td></tr>
+      </tbody>
+    </table>
+    ${noEndValatNote}
+  `;
+
+  const canAdvance = appState.mode !== 'online_guest';
+  $('btn-next-round').classList.toggle('hidden', isMatchOver);
+  $('btn-next-round').disabled = !canAdvance;
+  $('btn-next-round').textContent = canAdvance
+    ? 'Следващо раздаване'
+    : 'Изчакваме домакина за следващо раздаване...';
+
+  $('btn-rematch').classList.toggle('hidden', !isMatchOver);
+  $('btn-rematch').disabled = !canAdvance;
+  $('btn-rematch').textContent = canAdvance ? 'Нова игра' : 'Изчакваме домакина...';
+  $('btn-back-menu').classList.toggle('hidden', !isMatchOver);
+}
+
+/* ==================== LOBBY RENDERING ==================== */
+function renderLobby() {
+  const lobby = appState.lobby;
+  if (!lobby) return;
+
+  $('host-create-box').classList.add('hidden');
+  $('online-lobby-box').classList.remove('hidden');
+  $('lobby-room-code').textContent = lobby.roomCode;
+
+  const isHost = net.role === 'host';
+  $('lobby-host-controls').classList.toggle('hidden', !isHost);
+  $('lobby-guest-wait').classList.toggle('hidden', isHost);
+
+  for (let seat = 0; seat < 4; seat++) {
+    const s = lobby.seats[seat];
+    const el = $(`lobby-seat-${seat}`);
+    if (!el) continue;
+
+    el.className = 'lobby-seat';
+    if (s.isBot) el.classList.add('is-bot');
+    if (seat === appState.myLobbySeat) el.classList.add('is-me');
+
+    const icon = s.isBot ? '🤖' : s.isHost ? '👑' : '🧑';
+    const roleTag = s.isBot ? 'Бот (кликни да седнеш)' : seat === appState.myLobbySeat ? 'Ти' : 'Играч';
+    el.innerHTML = `
+      <span>${icon} <strong>${s.name}</strong> <small>(${SEAT_NAMES_BG[seat]})</small></span>
+      <small>${roleTag}</small>
+    `;
+    el.onclick = () => {
+      if (s.isBot) {
+        net.switchSeat(appState.myLobbySeat, seat);
+      }
+    };
+  }
+}
+
+/* ==================== SCORE SHEET & LAST TRICK ==================== */
+function openScoresheet() {
+  const view = appState.currentView;
+  if (!view) return;
+  const myTeam = teamOf(view.viewerSeat);
+  const oppTeam = 1 - myTeam;
+
+  if (!view.roundHistory || view.roundHistory.length === 0) {
+    $('scoresheet-body').innerHTML =
+      '<p class="hint center-text">Все още няма завършени раздавания.</p>';
+  } else {
+    const rows = view.roundHistory
+      .map((r) => {
+        const tag = r.isValat
+          ? 'Валат'
+          : r.outcome === 'vatre'
+          ? 'Вътре'
+          : r.outcome === 'hanging'
+          ? 'Висяща'
+          : '';
+        const mult = r.multiplier > 1 ? ` ×${r.multiplier}` : '';
+        return `
+          <tr>
+            <td>#${r.roundNumber} ${CONTRACT_SHORT_BG[r.contract]}${mult} ${tag ? `<small>(${tag})</small>` : ''}</td>
+            <td>+${r.awarded[myTeam]} <small>(${r.scoresAfter[myTeam]})</small></td>
+            <td>+${r.awarded[oppTeam]} <small>(${r.scoresAfter[oppTeam]})</small></td>
+          </tr>
+        `;
+      })
+      .join('');
+    $('scoresheet-body').innerHTML = `
+      <table class="summary-table">
+        <thead><tr><th>Раздаване</th><th>Ние</th><th>Вие</th></tr></thead>
+        <tbody>
+          ${rows}
+          <tr class="total-row"><td>Общо</td><td>${view.scores[myTeam]}</td><td>${view.scores[oppTeam]}</td></tr>
+        </tbody>
+      </table>
+    `;
+  }
+  $('modal-scoresheet').classList.remove('hidden');
+}
+
+function openLastTrick() {
+  const view = appState.currentView;
+  if (!view || !view.lastTrick) return;
+
+  const grid = document.createElement('div');
+  grid.className = 'last-trick-grid';
+
+  for (const play of view.lastTrick.plays) {
+    const item = document.createElement('div');
+    const isWin = play.seat === view.lastTrick.winner;
+    item.className = `last-trick-item ${isWin ? 'winner' : ''}`;
+    const label = document.createElement('div');
+    label.textContent = `${view.seats[play.seat]?.name || ''}${isWin ? ' ★' : ''}`;
+    item.appendChild(createCardElement(play.card, { contract: view.contract }));
+    item.appendChild(label);
+    grid.appendChild(item);
+  }
+
+  const body = $('last-trick-body');
+  body.innerHTML = '';
+  body.appendChild(grid);
+  $('modal-last-trick').classList.remove('hidden');
+}
+
+function appendChatMessage(payload) {
+  const list = $('chat-messages');
+  const el = document.createElement('div');
+  el.className = `chat-msg ${payload.system ? 'system' : ''}`;
+  if (payload.system) {
+    el.textContent = `${payload.name} ${payload.text}`;
+  } else {
+    const strong = document.createElement('strong');
+    strong.textContent = `${payload.name}: `;
+    el.appendChild(strong);
+    el.appendChild(document.createTextNode(payload.text));
+  }
+  list.appendChild(el);
+  list.scrollTop = list.scrollHeight;
+}
+
+function refreshResumeButton() {
+  const saved = loadSoloProgress();
+  const btn = $('btn-resume-solo');
+  if (!btn) return;
+  if (saved && (saved.scores[0] > 0 || saved.scores[1] > 0 || saved.roundNumber > 0)) {
+    btn.textContent = `▶ Продължи мача (${saved.scores[0]} : ${saved.scores[1]})`;
+    btn.classList.remove('hidden');
+  } else {
+    btn.classList.add('hidden');
+  }
+}
+
+function formatDateShort(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleDateString('bg-BG', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function openLeaderboard(defaultTab = null) {
+  if (defaultTab) {
+    appState.activeLeaderboardTab = defaultTab;
+  }
+  $('lb-tab-solo').classList.toggle('active', appState.activeLeaderboardTab === 'solo');
+  $('lb-tab-online').classList.toggle('active', appState.activeLeaderboardTab === 'online');
+  renderLeaderboard();
+  $('modal-leaderboard').classList.remove('hidden');
+}
+
+function renderLeaderboard() {
+  const mode = appState.activeLeaderboardTab;
+  const records = loadMatchRecords();
+  const { rows, recentMatches } = computeLeaderboard(records, mode);
+  const body = $('leaderboard-body');
+
+  if (rows.length === 0) {
+    const emptyMsg =
+      mode === 'solo'
+        ? 'Още нямаш завършени мачове срещу ботове. Изиграй един мач до 151 и резултатът ще се запази тук!'
+        : 'Още няма завършени онлайн мачове. Създай стая, покани приятели и след края на мача класацията ще се синхронизира автоматично за всички!';
+    body.innerHTML = `<div class="lb-empty">${emptyMsg}</div>`;
+    return;
+  }
+
+  let summaryCardsHtml = '';
+  if (mode === 'solo') {
+    const meName = ($('player-name-input').value || 'Играч').trim().toLowerCase();
+    const myRow = rows.find((r) => r.name.toLowerCase() === meName) || rows[0];
+    summaryCardsHtml = `
+      <div class="lb-summary-cards">
+        <div class="lb-stat-card"><div class="stat-val">${myRow.wins} / ${myRow.games}</div><div class="stat-lbl">Победи</div></div>
+        <div class="lb-stat-card"><div class="stat-val">${myRow.winRate}%</div><div class="stat-lbl">Успеваемост</div></div>
+        <div class="lb-stat-card"><div class="stat-val">${myRow.bestStreak}</div><div class="stat-lbl">Най-добра серия</div></div>
+        <div class="lb-stat-card"><div class="stat-val">${myRow.valats}</div><div class="stat-lbl">Валати</div></div>
+      </div>
+    `;
+  }
+
+  const medals = ['🥇', '🥈', '🥉'];
+  const tableRows = rows
+    .map((r, idx) => {
+      const rank = idx < 3 ? medals[idx] : `${idx + 1}.`;
+      return `
+        <tr>
+          <td>${rank} <strong>${escapeHtml(r.name)}</strong></td>
+          <td>${r.wins}</td>
+          <td>${r.losses}</td>
+          <td>${r.winRate}%</td>
+          <td>${r.valats}</td>
+          <td>${r.pointsFor}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const recentHtml = recentMatches
+    .map((m) => {
+      const humans = (m.players || []).filter((p) => !p.isBot);
+      const t0Names = humans
+        .filter((p) => p.team === 0)
+        .map((p) => p.name)
+        .join(' & ') || 'Отбор 1';
+      const t1Names = humans
+        .filter((p) => p.team === 1)
+        .map((p) => p.name)
+        .join(' & ') || 'Ботове';
+      const label =
+        mode === 'solo'
+          ? m.winnerTeam === 0
+            ? `<span class="win-tag">Победа</span> (${m.scores[0]} : ${m.scores[1]})`
+            : `<span class="loss-tag">Загуба</span> (${m.scores[0]} : ${m.scores[1]})`
+          : `<span>${escapeHtml(t0Names)} <strong>${m.scores[0]} : ${m.scores[1]}</strong> ${escapeHtml(t1Names)}</span>`;
+      return `
+        <div class="lb-recent-item">
+          <div>${label}</div>
+          <small>${formatDateShort(m.timestamp)}</small>
+        </div>
+      `;
+    })
+    .join('');
+
+  const syncNote =
+    mode === 'online'
+      ? 'Онлайн резултатите се пазят локално и се синхронизират автоматично между приятелите в стаята.'
+      : 'Личните резултати срещу ботове се пазят автоматично в браузъра ти.';
+
+  body.innerHTML = `
+    ${summaryCardsHtml}
+    <table class="summary-table">
+      <thead>
+        <tr>
+          <th>Играч</th>
+          <th>Поб.</th>
+          <th>Заг.</th>
+          <th>%</th>
+          <th>Валат</th>
+          <th>Точки</th>
+        </tr>
+      </thead>
+      <tbody>${tableRows}</tbody>
+    </table>
+    <div class="lb-section-title">Последни мачове</div>
+    <div class="lb-recent-list">${recentHtml}</div>
+    <div class="lb-footer-bar">
+      <small class="hint" style="margin:0">${syncNote}</small>
+      <button id="btn-clear-lb" class="btn btn-ghost btn-sm">Изчисти</button>
+    </div>
+  `;
+
+  const clearBtn = body.querySelector('#btn-clear-lb');
+  if (clearBtn) {
+    clearBtn.addEventListener('click', () => {
+      const label = mode === 'solo' ? 'личната статистика срещу ботове' : 'онлайн класацията';
+      if (confirm(`Сигурен ли си, че искаш да изчистиш ${label}?`)) {
+        clearMatchRecords(mode);
+        renderLeaderboard();
+      }
+    });
+  }
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/* ==================== UI WIRING ==================== */
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.tab-panel').forEach((p) => {
+    p.classList.toggle('active', p.id === `tab-${tabName}`);
+  });
+}
+
+function initUI() {
+  // Restore saved player name
+  try {
+    const saved = localStorage.getItem('bgbelote_name');
+    if (saved) $('player-name-input').value = saved;
+  } catch {}
+
+  refreshResumeButton();
+
+  // Mode tabs
+  document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchTab(btn.dataset.tab);
+      setMenuStatus('');
+    });
+  });
+
+  // Leaderboard tabs
+  document.querySelectorAll('.lb-tabs .tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      appState.activeLeaderboardTab = btn.dataset.lb;
+      $('lb-tab-solo').classList.toggle('active', appState.activeLeaderboardTab === 'solo');
+      $('lb-tab-online').classList.toggle('active', appState.activeLeaderboardTab === 'online');
+      renderLeaderboard();
+    });
+  });
+
+  // Start / Resume Solo
+  $('btn-resume-solo').addEventListener('click', () => {
+    const saved = loadSoloProgress();
+    if (saved) startSoloGame(saved);
+  });
+  $('btn-start-solo').addEventListener('click', () => startSoloGame(null));
+
+  // Create Online Room
+  $('btn-create-room').addEventListener('click', async () => {
+    const btn = $('btn-create-room');
+    btn.disabled = true;
+    try {
+      await net.createRoom(getPlayerName(), {
+        botDifficulty: 'realistic',
+        noEndOnValat: $('host-no-end-valat').checked,
+      });
+    } catch {
+      // Error already shown via callback
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Copy Invite Link
+  $('btn-copy-link').addEventListener('click', async () => {
+    const url = net.getInviteUrl();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('📋 Линкът за покана е копиран!');
+    } catch {
+      prompt('Копирай този линк и го изпрати на приятели:', url);
+    }
+  });
+
+  // Leave Room
+  $('btn-leave-room').addEventListener('click', () => {
+    net.destroy();
+    appState.lobby = null;
+    $('online-lobby-box').classList.add('hidden');
+    $('host-create-box').classList.remove('hidden');
+    setMenuStatus('');
+  });
+
+  // Start Online Match
+  $('btn-start-online').addEventListener('click', startOnlineMatch);
+
+  // Join Online Room
+  $('btn-join-room').addEventListener('click', async () => {
+    const code = $('join-code-input').value;
+    const btn = $('btn-join-room');
+    btn.disabled = true;
+    try {
+      await net.joinRoom(code, getPlayerName());
+      appState.mode = 'online_guest';
+      switchTab('host'); // Show shared lobby view
+    } catch {
+      // Error already shown
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // Bidding buttons
+  $('bidding-panel').querySelectorAll('.bid-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      dispatchPlayerAction({ type: 'bid', action: btn.dataset.bid });
+    });
+  });
+
+  // Round modal buttons
+  $('btn-next-round').addEventListener('click', () => {
+    dispatchPlayerAction({ type: 'next_round' });
+  });
+  $('btn-rematch').addEventListener('click', () => {
+    dispatchPlayerAction({ type: 'rematch' });
+  });
+  $('btn-back-menu').addEventListener('click', exitToMenu);
+
+  // Top HUD buttons
+  $('btn-scoresheet').addEventListener('click', openScoresheet);
+  $('btn-last-trick').addEventListener('click', openLastTrick);
+  $('btn-leaderboard-game').addEventListener('click', () =>
+    openLeaderboard(appState.mode === 'solo' ? 'solo' : 'online')
+  );
+  $('btn-open-leaderboard-menu').addEventListener('click', () => openLeaderboard('solo'));
+  $('btn-sound-toggle').addEventListener('click', () => {
+    const muted = sound.toggleMute();
+    $('btn-sound-toggle').textContent = muted ? '🔇' : '🔊';
+  });
+  $('btn-rules-game').addEventListener('click', () =>
+    $('modal-rules').classList.remove('hidden')
+  );
+  $('btn-open-rules-menu').addEventListener('click', () =>
+    $('modal-rules').classList.remove('hidden')
+  );
+  $('btn-exit-game').addEventListener('click', () => {
+    if (confirm('Сигурен ли си, че искаш да напуснеш текущата игра?')) {
+      exitToMenu();
+    }
+  });
+
+  // Chat controls
+  $('btn-chat-toggle').addEventListener('click', () => {
+    $('chat-drawer').classList.toggle('hidden');
+  });
+  $('btn-chat-close').addEventListener('click', () => {
+    $('chat-drawer').classList.add('hidden');
+  });
+  document.querySelectorAll('.emote-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      net.sendChat(btn.dataset.emote);
+    });
+  });
+  $('chat-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('chat-input');
+    if (input.value.trim()) {
+      net.sendChat(input.value);
+      input.value = '';
+    }
+  });
+
+  // Modal close buttons & backdrop click
+  document.querySelectorAll('[data-close]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $(btn.dataset.close).classList.add('hidden');
+    });
+  });
+  ['modal-scoresheet', 'modal-last-trick', 'modal-rules', 'modal-leaderboard'].forEach((id) => {
+    $(id).addEventListener('click', (e) => {
+      if (e.target.id === id) $(id).classList.add('hidden');
+    });
+  });
+
+  // Check URL ?room=XXXX invite parameter!
+  const params = new URLSearchParams(window.location.search);
+  const inviteRoom = params.get('room');
+  if (inviteRoom) {
+    $('join-code-input').value = inviteRoom.toUpperCase();
+    switchTab('join');
+    setMenuStatus(`Покана за стая ${inviteRoom.toUpperCase()}! Въведи името си и натисни „Влез в стаята“.`, 'ok');
+  }
+}
+
+function exitToMenu() {
+  if (appState.mode === 'solo' && engine?.state && engine.state.phase !== 'matchOver') {
+    if (engine.state.scores[0] > 0 || engine.state.scores[1] > 0 || engine.state.roundHistory.length > 0) {
+      saveSoloProgress({
+        playerName: engine.state.seats[0]?.name || getPlayerName(),
+        scores: [...engine.state.scores],
+        hangingPoints: engine.state.hangingPoints,
+        roundNumber: engine.state.roundNumber,
+        dealer: engine.state.dealer,
+        roundHistory: engine.state.roundHistory,
+        noEndOnValat: engine.state.noEndOnValat,
+        savedAt: Date.now(),
+      });
+    }
+  }
+  if (engine) {
+    engine.clearTimers();
+    engine = null;
+  }
+  net.destroy();
+  appState.mode = 'menu';
+  appState.lobby = null;
+  appState.currentView = null;
+  $('online-lobby-box').classList.add('hidden');
+  $('host-create-box').classList.remove('hidden');
+  $('modal-round').classList.add('hidden');
+  $('chat-drawer').classList.add('hidden');
+  refreshResumeButton();
+  showScreen('menu');
+}
+
+document.addEventListener('DOMContentLoaded', initUI);
