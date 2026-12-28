@@ -92,6 +92,8 @@ async function ensureScene3D() {
 function syncScene3DFromView(view) {
   if (!scene3d || !view) return;
   const viewerSeat = view.viewerSeat;
+  const myTeam = teamOf(viewerSeat);
+  const oppTeam = 1 - myTeam;
   const seatsByRel = {};
   const drinksByRel = {};
   for (let rel = 0; rel < 4; rel++) {
@@ -101,12 +103,21 @@ function syncScene3DFromView(view) {
   }
   scene3d.syncSeats(seatsByRel, viewerSeat);
   scene3d.syncDrinks(drinksByRel);
-  scene3d.syncTrickCards(view.currentTrick, viewerSeat, view.contract, view.trickWinnerPreview);
-  if (view.phase !== 'roundSummary' && view.phase !== 'matchOver') {
-    scene3d.updateNotebook(view.roundHistory, view.scores, teamOf(viewerSeat), false);
-    if (scene3d.cameraMode === 'notebook') {
-      scene3d.resetCamera();
-    }
+  scene3d.syncTrickCards(
+    view.currentTrick,
+    viewerSeat,
+    view.contract,
+    view.trickWinnerPreview,
+    view.lastTrick?.winner ?? null,
+    view.tricksWonCount?.[myTeam] || 0,
+    view.tricksWonCount?.[oppTeam] || 0
+  );
+
+  // Always keep the handwritten 3D notebook canvas strictly up to date!
+  const isEndView = view.phase === 'roundSummary' || view.phase === 'matchOver';
+  scene3d.updateNotebook(view.roundHistory, view.scores, myTeam, isEndView);
+  if (!isEndView && scene3d.cameraMode === 'notebook') {
+    scene3d.resetCamera();
   }
 }
 const net = new MultiplayerManager({

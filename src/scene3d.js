@@ -897,7 +897,15 @@ export class BeloteScene3D {
       new THREE.Vector3(-0.76, 0.562, -0.28), // rel 3 (Left / Scorekeeper)
     ];
 
-    this.trickCards3D = []; // { rel, cardId, mesh }
+    this.trickCards3D = []; // { rel, absSeat, cardId, mesh, baseY }
+    this.pilePosUs = new THREE.Vector3(-0.34, 0.566, 0.42);
+    this.pilePosThem = new THREE.Vector3(0.6, 0.566, 0.08);
+    this.trickPileUsGroup = new THREE.Group();
+    this.trickPileThemGroup = new THREE.Group();
+    this.trickPileUsCount = 0;
+    this.trickPileThemCount = 0;
+    this.scene.add(this.trickPileUsGroup, this.trickPileThemGroup);
+
     this.activeAnimations = [];
     this.particles = [];
     this.playerRightArmFP = null; // First-person right arm for high-five!
@@ -1427,34 +1435,101 @@ export class BeloteScene3D {
     }
   }
 
-  syncTrickCards(currentTrick, viewerSeat, contract, winnerSeatPreview = null) {
-    // Clear if trick was cleared
+  syncTrickPiles(usCount = 0, themCount = 0) {
+    this.rebuildTrickPile(this.trickPileUsGroup, this.pilePosUs, usCount, 'us');
+    this.rebuildTrickPile(this.trickPileThemGroup, this.pilePosThem, themCount, 'them');
+  }
+
+  rebuildTrickPile(group, basePos, targetTricks, key) {
+    const countProp = key === 'us' ? 'trickPileUsCount' : 'trickPileThemCount';
+    if (this[countProp] === targetTricks) return;
+    this[countProp] = targetTricks;
+
+    while (group.children.length > 0) {
+      group.remove(group.children[0]);
+    }
+    if (targetTricks <= 0) return;
+
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0xf4f1e8, roughness: 0.5 });
+    const backMat = new THREE.MeshStandardMaterial({ map: this.cardBackTex, roughness: 0.42 });
+    const mats = [edgeMat, edgeMat, backMat, backMat, edgeMat, edgeMat];
+
+    // Each won trick is a visible 4-card bundle (slightly rotated for natural Belote stack look!)
+    const bundleGeo = new THREE.BoxGeometry(0.19, 0.014, 0.27);
+    for (let i = 0; i < targetTricks; i++) {
+      const bundle = new THREE.Mesh(bundleGeo, mats);
+      bundle.castShadow = true;
+      bundle.receiveShadow = true;
+      const jitterX = Math.sin(i * 2.1) * 0.012;
+      const jitterZ = Math.cos(i * 1.7) * 0.012;
+      bundle.position.set(
+        basePos.x + jitterX,
+        basePos.y + 0.007 + i * 0.0145,
+        basePos.z + jitterZ
+      );
+      // Slight alternating rotation like real stacked Belote tricks
+      bundle.rotation.y = (i % 2 === 0 ? 0.14 : -0.18) + (key === 'them' ? 0.35 : 0);
+      group.add(bundle);
+    }
+  }
+
+  syncTrickCards(
+    currentTrick,
+    viewerSeat,
+    contract,
+    winnerSeatPreview = null,
+    lastTrickWinnerSeat = null,
+    tricksWonUs = 0,
+    tricksWonThem = 0
+  ) {
+    // Clear if trick was cleared -> swoop all 4 cards face-down onto the winning team's pile!
     if (!currentTrick || currentTrick.length === 0) {
       if (this.trickCards3D.length > 0) {
-        const sweepTarget =
-          winnerSeatPreview !== null
-            ? this.getSeatHandOrigin((winnerSeatPreview - viewerSeat + 4) % 4)
-            : new THREE.Vector3(0, 0.7, -0.8);
-        for (const item of this.trickCards3D) {
+        const winSeat = lastTrickWinnerSeat ?? winnerSeatPreview;
+        const myTeam = viewerSeat % 2;
+        const wonByUs = winSeat !== null ? winSeat % 2 === myTeam : true;
+        const targetBase = wonByUs ? this.pilePosUs : this.pilePosThem;
+        const targetPileHeight = (wonByUs ? tricksWonUs : tricksWonThem) * 0.0145;
+        const sweepTarget = new THREE.Vector3(
+          targetBase.x,
+          targetBase.y + 0.01 + targetPileHeight,
+          targetBase.z
+        );
+
+        const cardsToSweep = this.trickCards3D;
+        this.trickCards3D = [];
+
+        cardsToSweep.forEach((item, idx) => {
           const startPos = item.mesh.position.clone();
+          const startRotX = item.mesh.rotation.x;
           const mesh = item.mesh;
+          const isLast = idx === cardsToSweep.length - 1;
           this.activeAnimations.push({
-            elapsed: 0,
-            duration: 0.34,
+            elapsed: -idx * 0.035,
+            duration: 0.42,
             update: (t) => {
-              mesh.position.lerpVectors(startPos, sweepTarget, t * t);
-              mesh.position.y += Math.sin(t * Math.PI) * 0.14;
-              mesh.scale.setScalar(1 - t * 0.5);
+              const ease = 1 - Math.pow(1 - t, 3);
+              mesh.position.lerpVectors(startPos, sweepTarget, ease);
+              mesh.position.y += Math.sin(t * Math.PI) * 0.22;
+              // Flip card neatly face-down onto the team's trick pile!
+              mesh.rotation.x = startRotX + ease * Math.PI;
+              mesh.scale.setScalar(1 - ease * 0.18);
             },
             done: () => {
               this.scene.remove(mesh);
+              if (isLast) {
+                this.syncTrickPiles(tricksWonUs, tricksWonThem);
+              }
             },
           });
-        }
-        this.trickCards3D = [];
+        });
+      } else {
+        this.syncTrickPiles(tricksWonUs, tricksWonThem);
       }
       return;
     }
+
+    this.syncTrickPiles(tricksWonUs, tricksWonThem);
 
     // Add any newly played card with a smooth throw arc onto the wooden table!
     const existingIds = new Set(this.trickCards3D.map((x) => x.cardId));

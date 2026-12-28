@@ -423,6 +423,7 @@ export class BeloteEngine {
         belotesCount[1] += Math.round((rh.belotePts?.[1] || 0) / 20);
       }
 
+      this.emitState();
       this.onEvent({
         type: 'match_over',
         winner,
@@ -451,6 +452,8 @@ export class BeloteEngine {
         : result.outcome === 'hanging'
         ? 'Висяща!'
         : `Край на раздаване #${s.roundNumber}`;
+
+      this.emitState();
       this.onEvent({ type: 'round_over', result: s.lastRoundResult });
 
       // Classic BG Belote saying when a bot goes inside early in the match!
@@ -468,8 +471,6 @@ export class BeloteEngine {
         });
       }
     }
-
-    this.emitState();
   }
 
   maybeTriggerBot() {
