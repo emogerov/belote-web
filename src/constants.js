@@ -128,3 +128,29 @@ export const DRINKS = [
   { id: 'cocktail', name: 'Коктейл', strength: 1.15 },
 ];
 
+export const BANTER_PRAISE = [
+  'Удрииии! 💪',
+  'А така веее! 🔥',
+  'Машина си! 🏆',
+];
+
+export const BANTER_ROAST = [
+  'К\'во игра бе?! 🤦',
+  'Спиш ли ве?! 😴',
+  'Аматьор! 😂',
+];
+
+export const PARTNER_REPLIES_PRAISE = [
+  'Мачкаме ги! 😎',
+  'Споко, държа ги! 💪',
+  'Няма лабаво! 🔥',
+  'Наздраве, шефе! 🍻',
+];
+
+export const PARTNER_REPLIES_ROAST = [
+  'Еее, тактика е бе! 🤫',
+  'Обърках картата! 😅',
+  'Ти па що не даде?! 🤨',
+  'Споко, ще ги бием! 😤',
+];
+

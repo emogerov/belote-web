@@ -29,6 +29,7 @@ export class MultiplayerManager {
     this.onLeaderboardSync = callbacks.onLeaderboardSync || (() => {});
     this.getLocalOnlineRecords = callbacks.getLocalOnlineRecords || (() => []);
     this.onDrinkEvent = callbacks.onDrinkEvent || (() => {});
+    this.onBanter = callbacks.onBanter || (() => {});
 
     this.peer = null;
     this.role = 'offline'; // 'offline' | 'host' | 'guest'
@@ -247,6 +248,16 @@ export class MultiplayerManager {
         seat: senderSeatObj.seat,
       };
       this.broadcastDrinkEvent(payload);
+      return;
+    }
+
+    if (msg.type === 'banter' && msg.payload) {
+      this.broadcastBanter({
+        seat: senderSeatObj.seat,
+        name: senderSeatObj.name,
+        text: String(msg.payload.text || '').slice(0, 60),
+        kind: msg.payload.kind === 'roast' ? 'roast' : 'praise',
+      });
     }
   }
 
@@ -360,6 +371,32 @@ export class MultiplayerManager {
       this.broadcastDrinkEvent({ ...payload, seat: this.mySeat });
     } else if (this.role === 'guest' && this.hostConn && this.hostConn.open) {
       this.hostConn.send({ type: 'drink_event', payload });
+    }
+  }
+
+  broadcastBanter(payload) {
+    this.onBanter(payload);
+    if (this.role === 'host') {
+      for (const conn of this.connections.values()) {
+        if (conn.open) {
+          conn.send({ type: 'banter', payload });
+        }
+      }
+    }
+  }
+
+  sendBanter(text, kind = 'praise') {
+    const clean = String(text || '').trim().slice(0, 60);
+    if (!clean) return;
+    if (this.role === 'host') {
+      this.broadcastBanter({
+        seat: this.mySeat,
+        name: this.myName,
+        text: clean,
+        kind,
+      });
+    } else if (this.role === 'guest' && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'banter', payload: { text: clean, kind } });
     }
   }
 
@@ -492,6 +529,8 @@ export class MultiplayerManager {
             this.onLeaderboardSync(msg.records);
           } else if (msg.type === 'drink_event' && msg.payload) {
             this.onDrinkEvent(msg.payload);
+          } else if (msg.type === 'banter' && msg.payload) {
+            this.onBanter(msg.payload);
           }
         });
 

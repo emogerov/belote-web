@@ -114,6 +114,16 @@ class SoundManager {
       src.start(start);
     }
   }
+
+  praise() {
+    this.playTone(523.25, 0.09, 'triangle', 0.08, 0);
+    this.playTone(659.25, 0.14, 'triangle', 0.09, 0.07);
+  }
+
+  roast() {
+    this.playTone(310, 0.11, 'sawtooth', 0.05, 0);
+    this.playTone(235, 0.16, 'sawtooth', 0.05, 0.09);
+  }
 }
 
 export const sound = new SoundManager();

@@ -7,8 +7,12 @@ import {
   SEAT_NAMES_BG,
   DEFAULT_BOT_NAMES,
   DRINKS,
+  BANTER_PRAISE,
+  BANTER_ROAST,
+  PARTNER_REPLIES_PRAISE,
+  PARTNER_REPLIES_ROAST,
 } from './constants.js';
-import { teamOf, isTrumpSuit } from './rules.js';
+import { teamOf, partnerOf, isTrumpSuit } from './rules.js';
 import { BeloteEngine } from './engine.js';
 import { MultiplayerManager } from './network.js';
 import { sound } from './sound.js';
@@ -45,6 +49,8 @@ const appState = {
   ],
   recentSipTimes: [],
   drunkLevel: 0,
+  banterTimers: [null, null, null, null],
+  lastBanterAt: 0,
 };
 
 let engine = null;
@@ -98,6 +104,9 @@ const net = new MultiplayerManager({
   getLocalOnlineRecords: () => getOnlineMatchRecords(),
   onDrinkEvent: (payload) => {
     handleIncomingDrinkEvent(payload);
+  },
+  onBanter: (payload) => {
+    handleIncomingBanter(payload);
   },
 });
 
@@ -247,6 +256,10 @@ function renderDrinkPickers() {
         selectMyDrink(d.id);
         if (closePopover) {
           $('table-drink-popover').classList.add('hidden');
+  $('banter-popover').classList.add('hidden');
+  for (let rel = 0; rel < 4; rel++) {
+    $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
+  }
           sound.pour();
         }
       });
@@ -408,6 +421,84 @@ function maybeCasualTableSip() {
   renderOpponentCups();
   const rel = (chosen.seat - viewerSeat + 4) % 4;
   animateCupSip(rel);
+}
+
+function showBanterBubble(absSeat, text, kind = 'praise') {
+  const viewerSeat = getMyAbsSeat();
+  const rel = (absSeat - viewerSeat + 4) % 4;
+  const el = $(`banter-bubble-rel-${rel}`);
+  if (!el) return;
+
+  if (appState.banterTimers[rel]) {
+    clearTimeout(appState.banterTimers[rel]);
+  }
+  el.textContent = text;
+  el.className = `banter-bubble ${kind === 'roast' ? 'roast' : 'praise'}`;
+  // Re-trigger pop animation
+  void el.offsetWidth;
+
+  appState.banterTimers[rel] = setTimeout(() => {
+    el.classList.add('hidden');
+    appState.banterTimers[rel] = null;
+  }, 3200);
+}
+
+function handleIncomingBanter(payload) {
+  if (!payload || typeof payload.seat !== 'number' || !payload.text) return;
+  const kind = payload.kind === 'roast' ? 'roast' : 'praise';
+  if (kind === 'roast') sound.roast();
+  else sound.praise();
+  showBanterBubble(payload.seat, payload.text, kind);
+}
+
+function triggerPartnerBanter(text, kind) {
+  const now = Date.now();
+  if (now - appState.lastBanterAt < 1200) return;
+  appState.lastBanterAt = now;
+
+  $('banter-popover').classList.add('hidden');
+  const mySeat = getMyAbsSeat();
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendBanter(text, kind);
+  } else {
+    handleIncomingBanter({ seat: mySeat, text, kind });
+  }
+
+  // If partner is a bot, let them fire back a witty Bulgarian Belote reply!
+  const view = appState.currentView;
+  const pSeat = partnerOf(mySeat);
+  const partnerInfo = view?.seats?.[pSeat];
+  if (partnerInfo && partnerInfo.isBot) {
+    const pool = kind === 'roast' ? PARTNER_REPLIES_ROAST : PARTNER_REPLIES_PRAISE;
+    const reply = pool[Math.floor(Math.random() * pool.length)];
+    const replyKind = kind === 'roast' && Math.random() < 0.45 ? 'roast' : 'praise';
+    setTimeout(() => {
+      if (!appState.currentView) return;
+      if (appState.mode === 'online_host') {
+        net.broadcastBanter({ seat: pSeat, name: partnerInfo.name, text: reply, kind: replyKind });
+      } else if (appState.mode === 'solo') {
+        handleIncomingBanter({ seat: pSeat, text: reply, kind: replyKind });
+      }
+    }, 850 + Math.floor(Math.random() * 550));
+  }
+}
+
+function renderBanterMenu() {
+  const fillList = (container, items, kind) => {
+    if (!container) return;
+    container.innerHTML = '';
+    for (const line of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `banter-opt ${kind}`;
+      btn.textContent = line;
+      btn.addEventListener('click', () => triggerPartnerBanter(line, kind));
+      container.appendChild(btn);
+    }
+  };
+  fillList($('banter-praise-list'), BANTER_PRAISE, 'praise');
+  fillList($('banter-roast-list'), BANTER_ROAST, 'roast');
 }
 
 /* ==================== ENGINE CONTROL ==================== */
@@ -816,6 +907,7 @@ function renderRoundModal(view) {
 
   const multText = r.multiplier === 4 ? ' (Реконтра ×4)' : r.multiplier === 2 ? ' (Контра ×2)' : '';
   const bidderName = view.seats[r.contractBidder]?.name || '';
+  const bidderTeamLabel = r.contractTeam === myTeam ? 'Ние' : 'Вие';
   const declRow =
     r.declPts[myTeam] > 0 || r.declPts[oppTeam] > 0
       ? `<tr><td>Премии (Терца/50/100/Каре)</td><td>+${r.declPts[myTeam]}</td><td>+${r.declPts[oppTeam]}</td></tr>`
@@ -835,7 +927,7 @@ function renderRoundModal(view) {
   const ptsThemLabel = r.contract === 'no_trump' ? `${ptsThem} (×2 = ${ptsThem * 2})` : `${ptsThem}`;
 
   $('round-modal-body').innerHTML = `
-    <p class="hint">Обявил: <strong>${bidderName}</strong> — ${CONTRACT_LABELS_BG[r.contract]}${multText}</p>
+    <p class="hint">Обявил: <strong>${bidderName} (${bidderTeamLabel})</strong> — ${CONTRACT_LABELS_BG[r.contract]}${multText}</p>
     <table class="summary-table">
       <thead>
         <tr><th>Показател</th><th>Ние</th><th>Вие</th></tr>
@@ -1162,8 +1254,15 @@ function initUI() {
   } catch {}
 
   renderDrinkPickers();
+  renderBanterMenu();
   $('chips-icon-slot').innerHTML = renderChipsSVG();
   refreshResumeButton();
+
+  // Partner banter popover toggle
+  $('btn-banter').addEventListener('click', (e) => {
+    e.stopPropagation();
+    $('banter-popover').classList.toggle('hidden');
+  });
 
   // Drink cup, drink switcher, and chips sober-up wiring
   $('btn-drink-cup').addEventListener('click', takeMySip);
@@ -1176,6 +1275,10 @@ function initUI() {
     const pop = $('table-drink-popover');
     if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && e.target.id !== 'btn-change-drink') {
       pop.classList.add('hidden');
+    }
+    const bPop = $('banter-popover');
+    if (bPop && !bPop.classList.contains('hidden') && !bPop.contains(e.target) && !e.target.closest('#btn-banter')) {
+      bPop.classList.add('hidden');
     }
   });
 
@@ -1377,6 +1480,10 @@ function exitToMenu() {
   appState.recentSipTimes = [];
   applyDrunkVisuals();
   $('table-drink-popover').classList.add('hidden');
+  $('banter-popover').classList.add('hidden');
+  for (let rel = 0; rel < 4; rel++) {
+    $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
+  }
   $('online-lobby-box').classList.add('hidden');
   $('host-create-box').classList.remove('hidden');
   $('modal-round').classList.add('hidden');

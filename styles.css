@@ -1488,6 +1488,135 @@ input[type="text"]:focus {
   75% { transform: rotate(-1.6deg) translateX(-4px); }
 }
 
+/* ==================== PARTNER BANTER DOCK & SPEECH BUBBLES ==================== */
+.banter-dock {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  z-index: 25;
+}
+
+.banter-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  background: rgba(6, 22, 14, 0.84);
+  color: #f4f7f5;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.banter-trigger-btn:hover {
+  border-color: var(--gold);
+  background: rgba(14, 42, 27, 0.92);
+  transform: translateY(-2px);
+}
+.banter-trigger-btn:active {
+  transform: scale(0.96);
+}
+.banter-icon {
+  font-size: 1.05rem;
+  line-height: 1;
+}
+
+.banter-popover {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  width: 224px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(8, 28, 19, 0.96);
+  border: 1.5px solid rgba(234, 179, 8, 0.42);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(10px);
+  z-index: 36;
+  animation: popIn 0.16s ease;
+}
+
+.banter-group-title {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 6px;
+}
+.banter-group-title.praise {
+  color: #86efac;
+}
+.banter-group-title.roast {
+  color: #fca5a5;
+  margin-top: 10px;
+}
+
+.banter-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.banter-opt {
+  width: 100%;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f8fafc;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.14s ease, border-color 0.14s ease;
+}
+.banter-opt.praise:hover {
+  background: rgba(34, 197, 94, 0.24);
+  border-color: #4ade80;
+  transform: translateX(2px);
+}
+.banter-opt.roast:hover {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #f87171;
+  transform: translateX(2px);
+}
+
+/* Expressive Floating Banter Speech Bubbles */
+.banter-bubble {
+  position: absolute;
+  padding: 7px 14px;
+  border-radius: 16px;
+  font-size: 0.9rem;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 26;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+  animation: banterPop 0.24s cubic-bezier(0.2, 1.15, 0.3, 1);
+}
+.banter-bubble.praise {
+  background: linear-gradient(135deg, #22c55e, #15803d);
+  color: #fff;
+  border: 1.5px solid #bbf7d0;
+}
+.banter-bubble.roast {
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  color: #fff;
+  border: 1.5px solid #fecaca;
+}
+.seat-top .banter-bubble { top: 68px; }
+.seat-bottom .banter-bubble { top: -38px; }
+.seat-left .banter-bubble { left: 12px; top: 10px; }
+.seat-right .banter-bubble { right: 12px; top: 10px; }
+
+@keyframes banterPop {
+  0% { opacity: 0; transform: scale(0.7) translateY(6px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
 /* ==================== RESPONSIVE (MOBILE) ==================== */
 @media (max-width: 720px) {
   :root {
@@ -1558,5 +1687,19 @@ input[type="text"]:focus {
   .chips-body {
     padding: 6px 10px;
     font-size: 0.8rem;
+  }
+  .banter-dock {
+    left: 6px;
+    bottom: 6px;
+  }
+  .banter-trigger-btn {
+    padding: 7px 10px;
+    font-size: 0.78rem;
+  }
+  .banter-text {
+    display: none;
+  }
+  .banter-popover {
+    width: 196px;
   }
 }

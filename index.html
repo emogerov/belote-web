@@ -176,6 +176,7 @@
           </div>
           <div class="opponent-cards horizontal" id="cards-rel-2"></div>
           <div class="action-bubble hidden" id="bubble-rel-2"></div>
+          <div class="banter-bubble hidden" id="banter-bubble-rel-2"></div>
         </div>
 
         <!-- LEFT SEAT -->
@@ -190,6 +191,7 @@
           </div>
           <div class="opponent-cards vertical" id="cards-rel-3"></div>
           <div class="action-bubble hidden" id="bubble-rel-3"></div>
+          <div class="banter-bubble hidden" id="banter-bubble-rel-3"></div>
         </div>
 
         <!-- CENTER ARENA (Trick + Bidding Panel) -->
@@ -238,11 +240,13 @@
           </div>
           <div class="opponent-cards vertical" id="cards-rel-1"></div>
           <div class="action-bubble hidden" id="bubble-rel-1"></div>
+          <div class="banter-bubble hidden" id="banter-bubble-rel-1"></div>
         </div>
 
         <!-- BOTTOM SEAT (YOU) -->
         <div class="seat-zone seat-bottom" data-rel="0">
           <div class="action-bubble hidden" id="bubble-rel-0"></div>
+          <div class="banter-bubble hidden" id="banter-bubble-rel-0"></div>
 
           <!-- Optional Announcements / Belote Toggles -->
           <div id="declare-bar" class="declare-bar hidden">
@@ -263,6 +267,20 @@
             <span class="player-name" id="name-rel-0">Ти</span>
             <span class="player-meta" id="meta-rel-0"></span>
           </div>
+        </div>
+
+        <!-- PARTNER BANTER DOCK (BOTTOM-LEFT) -->
+        <div id="banter-dock" class="banter-dock">
+          <div id="banter-popover" class="banter-popover hidden">
+            <div class="banter-group-title praise">Похвали съотборника</div>
+            <div id="banter-praise-list" class="banter-list"></div>
+            <div class="banter-group-title roast">Закачки</div>
+            <div id="banter-roast-list" class="banter-list"></div>
+          </div>
+          <button id="btn-banter" class="banter-trigger-btn" type="button" title="Репликирай съотборника">
+            <span class="banter-icon">🗣️</span>
+            <span class="banter-text">Реплика</span>
+          </button>
         </div>
 
         <!-- PLAYER DRINK & CHIPS DOCK -->
