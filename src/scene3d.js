@@ -913,7 +913,7 @@ export class BeloteScene3D {
     this.penHome = new THREE.Vector3(-0.56, 0.57, 0.08);
     this.scribbleUntil = 0;
     this.fifthGuy = null;
-    this.fifthGuyHitTarget = new THREE.Vector3(2.05, 1.08, -2.42);
+    this.fifthGuyHitTarget = new THREE.Vector3(1.2, 1.08, -2.22);
     this.fifthGuyFlinchUntil = 0;
 
     this.buildLights();
@@ -989,10 +989,10 @@ export class BeloteScene3D {
 
     // Light grey woven rug in back-right corner (Photo 2)
     const rug = new THREE.Mesh(
-      new THREE.BoxGeometry(2.3, 0.015, 1.7),
+      new THREE.BoxGeometry(2.1, 0.015, 1.55),
       new THREE.MeshStandardMaterial({ color: 0xc9c6be, roughness: 0.95 })
     );
-    rug.position.set(1.85, 0.008, -2.25);
+    rug.position.set(1.15, 0.008, -2.05);
     rug.receiveShadow = true;
     this.scene.add(rug);
 
@@ -1016,7 +1016,7 @@ export class BeloteScene3D {
 
     // 3) Wooden Interior Door with Frosted Glass Panes (Back-left, Photo 2!)
     const doorGroup = new THREE.Group();
-    doorGroup.position.set(-1.95, 0, -3.48);
+    doorGroup.position.set(-1.55, 0, -3.48);
     const doorWood = new THREE.MeshStandardMaterial({ color: 0xc18a52, roughness: 0.6 });
     const frostedGlass = new THREE.MeshStandardMaterial({
       color: 0xf7f2e3,
@@ -1034,9 +1034,9 @@ export class BeloteScene3D {
     }
     this.scene.add(doorGroup);
 
-    // 4) Warm 4-Drawer Wooden Dresser + TV + Frame (Back-center-right, Photo 2!)
+    // 4) Warm 4-Drawer Wooden Dresser + TV + Frame (Back-center, Photo 2!)
     const dresser = new THREE.Group();
-    dresser.position.set(0.75, 0, -3.15);
+    dresser.position.set(0.05, 0, -3.18);
     const dresserMat = new THREE.MeshStandardMaterial({ color: 0x9b5a2f, roughness: 0.55 });
     const knobMat = new THREE.MeshStandardMaterial({ color: 0xd6b07c, metalness: 0.4, roughness: 0.4 });
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.18, 0.55), dresserMat);
@@ -1061,10 +1061,10 @@ export class BeloteScene3D {
     dresser.add(tv);
     this.scene.add(dresser);
 
-    // 5) Iconic Bright Mustard-Yellow POÄNG Wooden Armchair (Back-right, Photo 2!)
+    // 5) Iconic Bright Mustard-Yellow POÄNG Wooden Armchair (clearly visible to everyone!)
     const chair = new THREE.Group();
-    chair.position.set(2.25, 0, -2.65);
-    chair.rotation.y = -0.38;
+    chair.position.set(1.3, 0, -2.38);
+    chair.rotation.y = -0.36;
     const birchMat = new THREE.MeshStandardMaterial({ color: 0xd9b382, roughness: 0.55 });
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.85 });
 
@@ -1126,8 +1126,8 @@ export class BeloteScene3D {
   buildFifthGuyOnChair() {
     // 5th guy relaxing on the bright yellow POÄNG armchair scrolling his glowing phone!
     const guy = buildCharacter3D(FIFTH_GUY_AVATAR, null, { isSpectator: true });
-    guy.position.set(2.18, 0.08, -2.55);
-    guy.rotation.y = -0.44;
+    guy.position.set(1.24, 0.08, -2.28);
+    guy.rotation.y = -0.38;
     guy.userData.upperBody.rotation.x = -0.18; // Relaxed recline on chair
     guy.userData.headGroup.rotation.x = 0.34; // Looking down at phone!
 
@@ -1162,7 +1162,7 @@ export class BeloteScene3D {
 
   getFifthGuyScreenPos() {
     if (!this.fifthGuy || !this.canvas) return null;
-    const worldPos = new THREE.Vector3(2.05, 1.56, -2.42);
+    const worldPos = new THREE.Vector3(1.22, 1.56, -2.22);
     worldPos.project(this.camera);
     const rect = this.canvas.getBoundingClientRect();
     return {
@@ -1175,7 +1175,7 @@ export class BeloteScene3D {
     const start = this.getSeatHandOrigin(fromRel).clone();
     if (fromRel === 0) start.set(0.25, 0.92, 1.35);
     const hitPoint = this.fifthGuyHitTarget.clone();
-    const bounceEnd = new THREE.Vector3(1.52, 0.03, -2.05);
+    const bounceEnd = new THREE.Vector3(0.86, 0.03, -1.85);
 
     const slipper = buildSlipper3D();
     slipper.position.copy(start);
@@ -1835,7 +1835,33 @@ export class BeloteScene3D {
     const w = parent ? parent.clientWidth : window.innerWidth;
     const h = parent ? parent.clientHeight : window.innerHeight;
     if (w === 0 || h === 0) return;
-    this.camera.aspect = w / h;
+
+    const aspect = w / h;
+    this.camera.aspect = aspect;
+
+    // Responsive camera framing so mobile portrait & desktop BOTH clearly show all 4 seats + the 5th guy on the yellow chair!
+    if (aspect < 0.85) {
+      // Portrait phone: wider FOV + pulled back slightly so horizontal span covers table + 5th guy
+      this.camera.fov = aspect < 0.6 ? 63 : 56;
+      this.defaultCamPos.set(0.08, 2.28, 2.92);
+      this.defaultCamLook.set(0.06, 0.72, -0.36);
+    } else if (aspect < 1.2) {
+      // Square / tablet / narrow window
+      this.camera.fov = 52;
+      this.defaultCamPos.set(0.04, 2.04, 2.42);
+      this.defaultCamLook.set(0.04, 0.76, -0.32);
+    } else {
+      // Desktop widescreen
+      this.camera.fov = 48;
+      this.defaultCamPos.set(0, 1.86, 2.08);
+      this.defaultCamLook.set(0, 0.78, -0.28);
+    }
+
+    if (this.cameraMode === 'play') {
+      this.camTargetPos.copy(this.defaultCamPos);
+      this.camTargetLook.copy(this.defaultCamLook);
+    }
+
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }

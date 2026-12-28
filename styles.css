@@ -1808,23 +1808,51 @@ input[type="text"]:focus {
 /* ==================== RESPONSIVE (MOBILE) ==================== */
 @media (max-width: 720px) {
   :root {
-    --card-w: 58px;
-    --card-h: 86px;
+    --card-w: 68px;
+    --card-h: 102px;
   }
   .hide-sm {
     display: none;
   }
+  .menu-screen {
+    padding: 10px;
+    align-items: flex-start;
+  }
+  .menu-card {
+    padding: 20px 16px 16px;
+    border-radius: 18px;
+  }
   .top-hud {
+    height: 50px;
     padding: 0 8px;
-    gap: 5px;
+    gap: 6px;
+  }
+  .score-pill {
+    padding: 6px 10px;
+    font-size: 0.95rem;
+  }
+  .team-score strong {
+    font-size: 1.12rem;
+  }
+  .contract-pill {
+    padding: 5px 9px;
+    font-size: 0.84rem;
+  }
+  .icon-btn {
+    padding: 7px 9px;
+    font-size: 0.95rem;
   }
   .status-banner {
     display: none;
   }
   .table-felt {
-    grid-template-columns: 78px 1fr 78px;
-    grid-template-rows: 84px 1fr 142px;
-    padding: 6px;
+    grid-template-columns: 72px 1fr 72px;
+    grid-template-rows: 52px 1fr 178px;
+    padding: 4px 6px 6px;
+  }
+  .table-felt.scene3d-active .seat-left,
+  .table-felt.scene3d-active .seat-right {
+    padding-top: 34px;
   }
   .opponent-cards.vertical .card-back {
     width: 36px;
@@ -1837,57 +1865,110 @@ input[type="text"]:focus {
     margin-left: -18px;
   }
   .trick-slots {
-    width: 196px;
-    height: 168px;
+    width: 210px;
+    height: 176px;
+  }
+  .my-hand {
+    height: calc(var(--card-h) + 12px);
+    margin-bottom: 34px;
   }
   .my-hand .playing-card {
-    margin-left: -16px;
+    margin-left: -24px;
+    border-radius: 9px;
+    padding: 4px 5px;
   }
   .card-rank {
-    font-size: 0.9rem;
+    font-size: 1.05rem;
+  }
+  .card-suit-sm {
+    font-size: 0.88rem;
   }
   .card-center-suit {
-    font-size: 1.7rem;
+    font-size: 2.05rem;
   }
   .player-badge {
-    padding: 4px 8px;
-    font-size: 0.74rem;
+    padding: 4px 9px;
+    font-size: 0.8rem;
+  }
+  .first-hand-chip {
+    font-size: 0.64rem;
+    padding: 2px 6px;
+  }
+  .bidding-panel {
+    width: 94vw;
+    padding: 14px 12px;
+  }
+  .bidding-title {
+    font-size: 0.96rem;
+  }
+  .bid-btn {
+    padding: 12px 6px;
+    font-size: 0.94rem;
   }
   .lobby-teams {
     grid-template-columns: 1fr;
   }
   .drink-dock {
-    right: 6px;
+    right: 8px;
     bottom: 6px;
     gap: 6px;
   }
   .drink-cup-btn {
     padding: 5px 8px 4px;
+    border-radius: 13px;
   }
   .drink-svg-lg {
-    width: 36px;
-    height: 44px;
+    width: 34px;
+    height: 42px;
+  }
+  .cup-caption {
+    font-size: 0.68rem;
   }
   .chips-callout {
-    font-size: 0.68rem;
-    padding: 4px 7px;
+    font-size: 0.72rem;
+    padding: 4px 8px;
   }
   .chips-body {
-    padding: 6px 10px;
-    font-size: 0.8rem;
+    padding: 7px 11px;
+    font-size: 0.84rem;
   }
   .banter-dock {
-    left: 6px;
+    left: 8px;
     bottom: 6px;
   }
+  .banter-btn-row {
+    gap: 6px;
+  }
   .banter-trigger-btn {
-    padding: 7px 10px;
-    font-size: 0.78rem;
+    padding: 9px 11px;
+    font-size: 0.84rem;
+    border-radius: 13px;
+  }
+  .banter-icon {
+    font-size: 1.15rem;
   }
   .banter-text {
     display: none;
   }
   .banter-popover {
-    width: 196px;
+    width: 230px;
+  }
+  .fifth-guy-bubble {
+    max-width: 72vw;
+    white-space: normal;
+    text-align: center;
+    font-size: 0.8rem;
+  }
+  /* Dock round summary to bottom on portrait phones so the zoomed 3D notebook stays visible on top! */
+  .modal-backdrop.notebook-docked {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 10px;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.05) 0%, rgba(0, 0, 0, 0.45) 45%, rgba(0, 0, 0, 0.72) 100%);
+  }
+  .modal-backdrop.notebook-docked .modal-box {
+    max-width: 100%;
+    max-height: 52dvh;
+    padding: 16px;
   }
 }
