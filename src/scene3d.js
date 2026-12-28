@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   AVATAR_OPTIONS,
   DEFAULT_USER_AVATAR,
+  FIFTH_GUY_AVATAR,
   SUIT_SYMBOLS,
   SUIT_COLORS,
   CONTRACT_SHORT_BG,
@@ -445,182 +446,388 @@ function update3DGlassLevel(glassGroup, level) {
   }
 }
 
-/* ==================== 3D ARTICULATED CHARACTER BUILDER ==================== */
-function buildCharacter3D(avatarCfg, cardBackTex) {
+/* ==================== 3D ARTICULATED CHARACTER BUILDER (STYLIZED & EXPRESSIVE) ==================== */
+function buildCharacter3D(avatarCfg, cardBackTex, options = {}) {
   const av = { ...DEFAULT_USER_AVATAR, ...(avatarCfg || {}) };
-  const skinColor = lookupColor(AVATAR_OPTIONS.skins, av.skin, '#f6d5b8');
+  const isSpectator = Boolean(options.isSpectator);
+  const skinColor = lookupColor(AVATAR_OPTIONS.skins, av.skin, '#f5d4b6');
   const hairColor = lookupColor(AVATAR_OPTIONS.hairColors, av.hairColor, '#5c3a21');
-  const outfitColor = lookupColor(AVATAR_OPTIONS.outfits, av.outfit, '#3b4238');
+  const outfitColor = lookupColor(AVATAR_OPTIONS.outfits, av.outfit, '#3b4438');
 
   const root = new THREE.Group();
-  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.65 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.75 });
-  const outfitMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.85 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e2026, roughness: 0.9 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.62 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.78 });
+  const outfitMat = new THREE.MeshStandardMaterial({ color: outfitColor, roughness: 0.82 });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: isSpectator ? 0xd6be9c : 0x1e222b, // Khaki shorts for 5th guy!
+    roughness: 0.88,
+  });
 
-  // Seated lap/legs
-  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.2, 0.34), pantsMat);
-  hips.position.set(0, 0.44, 0.08);
+  // Seated lap / thighs
+  const hips = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.17, 0.36), pantsMat);
+  hips.position.set(0, 0.42, 0.08);
+  hips.castShadow = true;
   root.add(hips);
 
-  // Upper body group (allows leaning forward for high-five or writing!)
+  if (isSpectator) {
+    // Stylized legs, shorts, and blue/mint sneakers for the 5th guy on the armchair!
+    const shoeBlue = new THREE.MeshStandardMaterial({ color: 0x3b5978, roughness: 0.7 });
+    const soleMint = new THREE.MeshStandardMaterial({ color: 0x2dd4bf, roughness: 0.55 });
+    for (const sx of [-0.13, 0.13]) {
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.24, 6, 12), pantsMat);
+      thigh.rotation.x = Math.PI / 2 - 0.12;
+      thigh.position.set(sx, 0.43, 0.24);
+      const calf = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.3, 6, 12), skinMat);
+      calf.position.set(sx, 0.22, 0.4);
+      calf.rotation.x = 0.15;
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.24), shoeBlue);
+      shoe.position.set(sx, 0.06, 0.47);
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.116, 0.032, 0.25), soleMint);
+      sole.position.set(sx, 0.02, 0.47);
+      root.add(thigh, calf, shoe, sole);
+    }
+  }
+
+  // Upper body pivot (leaning for high-five, writing, or flinching!)
   const upperBody = new THREE.Group();
-  upperBody.position.set(0, 0.52, 0);
+  upperBody.position.set(0, 0.49, 0);
   root.add(upperBody);
 
-  // Torso (sweater/hoodie)
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.23, 0.56, 16), outfitMat);
-  torso.position.set(0, 0.28, 0);
-  torso.scale.set(1.15, 1, 0.78);
+  // Sculpted Torso (capsule-style chest + shoulders so it looks clean & proportional)
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.28, 8, 16), outfitMat);
+  torso.position.set(0, 0.29, 0);
+  torso.scale.set(1.16, 1, 0.72);
   torso.castShadow = true;
   upperBody.add(torso);
 
-  // Hoodie collar/strings if black outfit
-  if (av.outfit === 'black') {
-    const hood = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.042, 8, 16), outfitMat);
-    hood.rotation.x = Math.PI / 2;
+  // Rounded shoulder joints
+  for (const sx of [-0.24, 0.24]) {
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(0.082, 12, 12), outfitMat);
+    sh.position.set(sx, 0.46, 0.01);
+    upperBody.add(sh);
+  }
+
+  // Top style details (hoodie / t-shirt / sweater)
+  if (av.topStyle === 'hoodie') {
+    const hood = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.044, 10, 18), outfitMat);
+    hood.rotation.x = Math.PI / 2 + 0.18;
     hood.position.set(0, 0.54, -0.02);
-    upperBody.add(hood);
+    const stringMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.7 });
+    const sL = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.17, 6), stringMat);
+    sL.position.set(-0.045, 0.41, 0.16);
+    const sR = sL.clone();
+    sR.position.x = 0.045;
+    upperBody.add(hood, sL, sR);
+  } else {
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.02, 8, 18), outfitMat);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0.535, 0.01);
+    upperBody.add(collar);
   }
 
   // Head group
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.69, 0.02);
+  headGroup.position.set(0, 0.72, 0.02);
   upperBody.add(headGroup);
 
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.1, 12), skinMat);
-  neck.position.y = -0.1;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.072, 0.12, 14), skinMat);
+  neck.position.y = -0.12;
   headGroup.add(neck);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 20, 18), skinMat);
-  head.scale.set(0.95, 1.06, 0.96);
+  // Stylized oval head with soft chin
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 24, 20), skinMat);
+  head.scale.set(0.92, 1.07, 0.96);
   head.castShadow = true;
   headGroup.add(head);
 
-  // Eyes & smile (facing +Z locally)
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.2 });
-  const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 10), eyeMat);
-  leftEye.position.set(-0.056, 0.015, 0.148);
-  const rightEye = new THREE.Mesh(new THREE.SphereGeometry(0.017, 10, 10), eyeMat);
-  rightEye.position.set(0.056, 0.015, 0.148);
+  // Sculpted Ears
+  for (const ex of [-0.15, 0.15]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 10), skinMat);
+    ear.scale.set(0.55, 1.15, 0.85);
+    ear.position.set(ex, -0.005, -0.01);
+    headGroup.add(ear);
+  }
+
+  // Subtle stylized nose
+  const nose = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.055, 10), skinMat);
+  nose.rotation.x = Math.PI / 2 - 0.15;
+  nose.position.set(0, -0.01, 0.16);
+  headGroup.add(nose);
+
+  // Expressive Eyes (white sclera + dark iris + white catchlight!)
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
+  const irisMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.15 });
+  const eyesGroup = new THREE.Group();
+  headGroup.add(eyesGroup);
+
+  for (const ex of [-0.056, 0.056]) {
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.026, 12, 12), whiteMat);
+    sclera.scale.set(1.05, 0.88, 0.55);
+    sclera.position.set(ex, 0.022, 0.145);
+
+    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.015, 10, 10), irisMat);
+    iris.scale.set(1, 1, 0.55);
+    iris.position.set(ex, 0.022, 0.156);
+
+    const catchlight = new THREE.Mesh(new THREE.SphereGeometry(0.005, 6, 6), whiteMat);
+    catchlight.position.set(ex + 0.005, 0.028, 0.163);
+
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.012, 0.012), hairMat);
+    brow.position.set(ex, 0.058, 0.152);
+    brow.rotation.z = ex < 0 ? 0.06 : -0.06;
+
+    eyesGroup.add(sclera, iris, catchlight, brow);
+  }
+
+  // Warm Smile
   const mouth = new THREE.Mesh(
-    new THREE.TorusGeometry(0.034, 0.007, 8, 12, Math.PI),
-    new THREE.MeshStandardMaterial({ color: 0x9a3412 })
+    new THREE.TorusGeometry(0.032, 0.007, 8, 14, Math.PI),
+    new THREE.MeshStandardMaterial({ color: 0x9a3412, roughness: 0.5 })
   );
   mouth.rotation.z = Math.PI;
-  mouth.position.set(0, -0.052, 0.145);
-  headGroup.add(leftEye, rightEye, mouth);
+  mouth.position.set(0, -0.068, 0.146);
+  headGroup.add(mouth);
 
-  // Hair styles
+  // Facial Hair (mustache / stubble / beard)
+  if (av.facialHair === 'mustache' || av.facialHair === 'beard') {
+    const stacheL = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.032, 6, 8), hairMat);
+    stacheL.rotation.z = Math.PI / 2 - 0.22;
+    stacheL.position.set(-0.022, -0.046, 0.154);
+    const stacheR = stacheL.clone();
+    stacheR.rotation.z = -Math.PI / 2 + 0.22;
+    stacheR.position.x = 0.022;
+    headGroup.add(stacheL, stacheR);
+  }
+  if (av.facialHair === 'stubble') {
+    const stubMat = new THREE.MeshStandardMaterial({
+      color: hairColor,
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.9,
+    });
+    const jaw = new THREE.Mesh(
+      new THREE.SphereGeometry(0.164, 18, 12, 0, Math.PI * 2, Math.PI * 0.58, Math.PI * 0.42),
+      stubMat
+    );
+    jaw.scale.set(0.93, 1.06, 0.97);
+    headGroup.add(jaw);
+  } else if (av.facialHair === 'beard') {
+    const beard = new THREE.Mesh(
+      new THREE.SphereGeometry(0.169, 18, 12, -Math.PI * 0.1, Math.PI * 1.2, Math.PI * 0.56, Math.PI * 0.44),
+      hairMat
+    );
+    beard.rotation.y = Math.PI * 0.4;
+    beard.scale.set(0.95, 1.07, 1.0);
+    headGroup.add(beard);
+  }
+
+  // Sculpted Multi-Part Hairstyles
   if (av.hairStyle === 'short') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.172, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
-    cap.position.y = 0.02;
-    headGroup.add(cap);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.172, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat);
+    crown.scale.set(0.95, 1.06, 0.98);
+    crown.position.y = 0.018;
+    const sweep = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.055, 0.14), hairMat);
+    sweep.position.set(0.015, 0.145, 0.05);
+    sweep.rotation.z = -0.1;
+    headGroup.add(crown, sweep);
+  } else if (av.hairStyle === 'tousled') {
+    // Signature side-swept messy top with shorter tapered sides (like the 5th guy!)
+    const baseCap = new THREE.Mesh(new THREE.SphereGeometry(0.168, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.52), hairMat);
+    baseCap.scale.set(0.94, 1.05, 0.98);
+    baseCap.position.y = 0.022;
+    headGroup.add(baseCap);
+    const tufts = [
+      [-0.04, 0.165, 0.06, 0.11, 0.052, 0.12, -0.15, 0.2, 0.25],
+      [0.045, 0.17, 0.07, 0.12, 0.055, 0.11, 0.1, -0.25, -0.18],
+      [0.0, 0.18, -0.02, 0.15, 0.05, 0.14, 0, 0, 0.08],
+      [0.09, 0.145, 0.04, 0.08, 0.045, 0.1, 0.2, 0.1, -0.35],
+    ];
+    for (const [x, y, z, w, h, d, rx, ry, rz] of tufts) {
+      const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 10), hairMat);
+      tuft.scale.set(w / 0.1, h / 0.08, d / 0.1);
+      tuft.position.set(x, y, z);
+      tuft.rotation.set(rx, ry, rz);
+      headGroup.add(tuft);
+    }
   } else if (av.hairStyle === 'long') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.175, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
-    cap.position.y = 0.02;
-    const back = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.36, 14, 1, false, Math.PI * 0.6, Math.PI * 1.8), hairMat);
-    back.position.set(0, -0.13, -0.03);
-    headGroup.add(cap, back);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.176, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
+    crown.scale.set(0.97, 1.06, 1.0);
+    crown.position.y = 0.02;
+    const back = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.2, 0.38, 16, 1, false, Math.PI * 0.55, Math.PI * 1.9), hairMat);
+    back.position.set(0, -0.14, -0.03);
+    const lockL = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.24, 6, 10), hairMat);
+    lockL.position.set(-0.145, -0.08, 0.06);
+    const lockR = lockL.clone();
+    lockR.position.x = 0.145;
+    headGroup.add(crown, back, lockL, lockR);
   } else if (av.hairStyle === 'ponytail') {
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.174, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), hairMat);
-    cap.position.y = 0.02;
-    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.28, 12), hairMat);
-    tail.position.set(0, -0.06, -0.19);
-    tail.rotation.x = -0.35;
-    headGroup.add(cap, tail);
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.174, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+    crown.scale.set(0.95, 1.06, 0.99);
+    crown.position.y = 0.02;
+    const tie = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.012, 8, 12), new THREE.MeshStandardMaterial({ color: 0xe11d48 }));
+    tie.position.set(0, 0.03, -0.165);
+    const tail = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.22, 6, 12), hairMat);
+    tail.position.set(0, -0.08, -0.21);
+    tail.rotation.x = -0.32;
+    headGroup.add(crown, tie, tail);
   } else if (av.hairStyle === 'curly') {
     const offsets = [
-      [0, 0.15, 0], [-0.11, 0.12, 0.02], [0.11, 0.12, 0.02],
-      [-0.14, 0.04, -0.04], [0.14, 0.04, -0.04], [0, 0.12, -0.11],
-      [-0.08, 0.06, -0.13], [0.08, 0.06, -0.13],
+      [0, 0.16, 0.02], [-0.11, 0.13, 0.03], [0.11, 0.13, 0.03],
+      [-0.14, 0.05, -0.03], [0.14, 0.05, -0.03], [0, 0.13, -0.11],
+      [-0.09, 0.06, -0.13], [0.09, 0.06, -0.13], [-0.05, 0.15, 0.09], [0.05, 0.15, 0.09],
     ];
     for (const [ox, oy, oz] of offsets) {
-      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 10), hairMat);
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 10), hairMat);
       puff.position.set(ox, oy, oz);
       headGroup.add(puff);
     }
   }
 
   // Accessories
-  if (av.accessory === 'glasses' || av.accessory === 'shades') {
-    const isShades = av.accessory === 'shades';
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3 });
+  if (av.accessory === 'glasses' || av.accessory === 'shades' || av.accessory === 'headShades') {
+    const isDark = av.accessory !== 'glasses';
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.25 });
     const lensMat = new THREE.MeshStandardMaterial({
-      color: isShades ? 0x090d16 : 0xdbeafe,
-      transparent: !isShades,
-      opacity: isShades ? 0.95 : 0.35,
+      color: isDark ? 0x0b0f19 : 0xdbeafe,
+      transparent: !isDark,
+      opacity: isDark ? 0.94 : 0.35,
       roughness: 0.1,
+      metalness: isDark ? 0.3 : 0.05,
     });
+    const glassesGrp = new THREE.Group();
     const lLens = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.044, 0.012), lensMat);
-    lLens.position.set(-0.056, 0.015, 0.165);
+    lLens.position.set(-0.054, 0, 0);
     const rLens = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.044, 0.012), lensMat);
-    rLens.position.set(0.056, 0.015, 0.165);
-    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.01, 0.01), frameMat);
-    bridge.position.set(0, 0.02, 0.165);
-    headGroup.add(lLens, rLens, bridge);
+    rLens.position.set(0.054, 0, 0);
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.01, 0.012), frameMat);
+    bridge.position.set(0, 0.008, 0);
+    // Side temples
+    const templeL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.012, 0.15), frameMat);
+    templeL.position.set(-0.088, 0.006, -0.075);
+    const templeR = templeL.clone();
+    templeR.position.x = 0.088;
+    glassesGrp.add(lLens, rLens, bridge, templeL, templeR);
+
+    if (av.accessory === 'headShades') {
+      // Perched casually up on top of the hair (signature look from Photos 2 & 5!)
+      glassesGrp.position.set(0, 0.165, 0.09);
+      glassesGrp.rotation.x = -0.78;
+    } else {
+      glassesGrp.position.set(0, 0.02, 0.162);
+    }
+    headGroup.add(glassesGrp);
   } else if (av.accessory === 'cap') {
     const capMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.178, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), capMat);
-    dome.position.y = 0.04;
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.178, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), capMat);
+    dome.position.y = 0.045;
     const brim = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.018, 0.16), capMat);
-    brim.position.set(0, 0.06, 0.17);
-    brim.rotation.x = 0.15;
+    brim.position.set(0, 0.065, 0.175);
+    brim.rotation.x = 0.14;
     headGroup.add(dome, brim);
   }
 
-  // Articulated Left Arm (holds card fan)
+  // Two-segment sleeves/forearms (short sleeves for t-shirt -> shows skin forearms!)
+  const forearmMat = av.topStyle === 'tshirt' ? skinMat : outfitMat;
+
+  // Articulated Left Arm
   const leftArm = new THREE.Group();
-  leftArm.position.set(-0.26, 0.46, 0.04);
+  leftArm.position.set(-0.26, 0.45, 0.03);
   upperBody.add(leftArm);
 
-  const lSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.38, 10), outfitMat);
-  lSleeve.position.set(0.03, -0.14, 0.12);
-  lSleeve.rotation.x = -0.95;
-  lSleeve.rotation.z = 0.25;
-  const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 10), skinMat);
-  lHand.position.set(0.09, -0.24, 0.27);
-  leftArm.add(lSleeve, lHand);
+  const lUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.16, 6, 10), outfitMat);
+  lUpper.position.set(0.01, -0.08, 0.06);
+  lUpper.rotation.x = -0.6;
+  const lFore = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.18, 6, 10), forearmMat);
+  lFore.position.set(0.06, -0.18, 0.19);
+  lFore.rotation.x = -1.2;
+  lFore.rotation.z = 0.3;
+  const lHand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+  lHand.position.set(0.1, -0.22, 0.3);
+  leftArm.add(lUpper, lFore, lHand);
 
-  // Fan of cards held in left hand
-  const cardFan = new THREE.Group();
-  cardFan.position.set(0.11, -0.18, 0.33);
-  leftArm.add(cardFan);
-
-  const fanCardGeo = new THREE.BoxGeometry(0.095, 0.135, 0.004);
-  const fanCardMat = new THREE.MeshStandardMaterial({ map: cardBackTex, roughness: 0.4 });
-  const fanCards = [];
-  for (let i = 0; i < 8; i++) {
-    const cm = new THREE.Mesh(fanCardGeo, fanCardMat);
-    cardFan.add(cm);
-    fanCards.push(cm);
+  if (isSpectator) {
+    // Black sport smartwatch on left wrist (from the photos!)
+    const watch = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.022, 0.022, 0.014, 12),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3 })
+    );
+    watch.position.set(0.085, -0.205, 0.25);
+    watch.rotation.z = 0.4;
+    leftArm.add(watch);
   }
 
-  // Articulated Right Arm (plays cards, lifts glass to drink, slaps high-five!)
+  // Fan of cards held in left hand (only for table players, not 5th guy!)
+  const fanCards = [];
+  if (!isSpectator && cardBackTex) {
+    const cardFan = new THREE.Group();
+    cardFan.position.set(0.12, -0.16, 0.36);
+    leftArm.add(cardFan);
+
+    const fanCardGeo = new THREE.BoxGeometry(0.095, 0.135, 0.004);
+    const fanCardMat = new THREE.MeshStandardMaterial({ map: cardBackTex, roughness: 0.4 });
+    for (let i = 0; i < 8; i++) {
+      const cm = new THREE.Mesh(fanCardGeo, fanCardMat);
+      cardFan.add(cm);
+      fanCards.push(cm);
+    }
+  }
+
+  // Articulated Right Arm
   const rightArm = new THREE.Group();
-  rightArm.position.set(0.26, 0.46, 0.04);
+  rightArm.position.set(0.26, 0.45, 0.03);
   upperBody.add(rightArm);
 
-  const rSleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.38, 10), outfitMat);
-  rSleeve.position.set(-0.02, -0.14, 0.12);
-  rSleeve.rotation.x = -0.95;
-  rSleeve.rotation.z = -0.22;
-  const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.054, 10, 10), skinMat);
-  rHand.position.set(-0.07, -0.24, 0.28);
-  rightArm.add(rSleeve, rHand);
+  const rUpper = new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.16, 6, 10), outfitMat);
+  rUpper.position.set(-0.01, -0.08, 0.06);
+  rUpper.rotation.x = -0.6;
+  const rFore = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.18, 6, 10), forearmMat);
+  rFore.position.set(-0.06, -0.18, 0.19);
+  rFore.rotation.x = -1.2;
+  rFore.rotation.z = -0.3;
+  const rHand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+  rHand.position.set(-0.1, -0.22, 0.3);
+  rightArm.add(rUpper, rFore, rHand);
 
   root.userData = {
     upperBody,
     headGroup,
+    eyesGroup,
     leftArm,
     rightArm,
     rHand,
     fanCards,
-    baseRightRot: { x: 0, y: 0, z: 0 },
+    blinkTimer: 1.5 + Math.random() * 3.5,
   };
 
-  setCharacterCardCount(root, 5);
+  if (!isSpectator) {
+    setCharacterCardCount(root, 5);
+  }
   return root;
+}
+
+/* ==================== 3D SLIPPER (ЧЕХЪЛ) BUILDER ==================== */
+function buildSlipper3D() {
+  const grp = new THREE.Group();
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.7 });
+  const topSoleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.75 });
+  const strapMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.65 });
+
+  // Cushioned slipper sole
+  const sole = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.27), soleMat);
+  const footBed = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.008, 0.255), topSoleMat);
+  footBed.position.y = 0.013;
+
+  // Classic wide slide-slipper arch strap (джапанка / чехъл)
+  const strap = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.056, 0.056, 0.085, 14, 1, true, 0, Math.PI),
+    strapMat
+  );
+  strap.rotation.z = Math.PI / 2;
+  strap.rotation.y = Math.PI / 2;
+  strap.position.set(0, 0.014, 0.03);
+
+  grp.add(sole, footBed, strap);
+  return grp;
 }
 
 function setCharacterCardCount(charRoot, count) {
@@ -642,10 +849,13 @@ function setCharacterCardCount(charRoot, count) {
 
 /* ==================== MAIN 3D APARTMENT SCENE CONTROLLER ==================== */
 export class BeloteScene3D {
-  constructor(canvas) {
+  constructor(canvas, callbacks = {}) {
     this.canvas = canvas;
+    this.onFifthGuyClicked = callbacks.onFifthGuyClicked || (() => {});
     this.destroyed = false;
     this.clock = new THREE.Clock();
+    this.raycaster = new THREE.Raycaster();
+    this.ndc = new THREE.Vector2();
 
     // Renderer
     this.renderer = new THREE.WebGLRenderer({
@@ -694,9 +904,13 @@ export class BeloteScene3D {
     this.penMesh = null;
     this.penHome = new THREE.Vector3(-0.56, 0.57, 0.08);
     this.scribbleUntil = 0;
+    this.fifthGuy = null;
+    this.fifthGuyHitTarget = new THREE.Vector3(2.05, 1.08, -2.42);
+    this.fifthGuyFlinchUntil = 0;
 
     this.buildLights();
     this.buildApartment();
+    this.buildFifthGuyOnChair();
     this.buildTableAndProps();
     this.buildFirstPersonArm();
 
@@ -706,9 +920,31 @@ export class BeloteScene3D {
       const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
       this.pointerOffset.x = nx;
       this.pointerOffset.y = ny;
+
+      // Subtle pointer cursor when hovering the 5th guy on the yellow chair!
+      if (this.fifthGuy && this.cameraMode === 'play') {
+        const rect = this.canvas.getBoundingClientRect();
+        this.ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+        this.ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+        this.raycaster.setFromCamera(this.ndc, this.camera);
+        const hits = this.raycaster.intersectObject(this.fifthGuy, true);
+        this.canvas.style.cursor = hits.length > 0 ? 'crosshair' : 'default';
+      }
+    };
+    this.handleCanvasClick = (e) => {
+      if (!this.fifthGuy || this.cameraMode !== 'play') return;
+      const rect = this.canvas.getBoundingClientRect();
+      this.ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+      this.ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
+      this.raycaster.setFromCamera(this.ndc, this.camera);
+      const hits = this.raycaster.intersectObject(this.fifthGuy, true);
+      if (hits.length > 0) {
+        this.onFifthGuyClicked();
+      }
     };
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
+    this.canvas.addEventListener('click', this.handleCanvasClick);
 
     this.resize();
     this.animate();
@@ -877,6 +1113,118 @@ export class BeloteScene3D {
     sofa.add(bottle);
 
     this.scene.add(sofa);
+  }
+
+  buildFifthGuyOnChair() {
+    // 5th guy relaxing on the bright yellow POÄNG armchair scrolling his glowing phone!
+    const guy = buildCharacter3D(FIFTH_GUY_AVATAR, null, { isSpectator: true });
+    guy.position.set(2.18, 0.08, -2.55);
+    guy.rotation.y = -0.44;
+    guy.userData.upperBody.rotation.x = -0.18; // Relaxed recline on chair
+    guy.userData.headGroup.rotation.x = 0.34; // Looking down at phone!
+
+    // Glowing smartphone held in both hands
+    const phoneGrp = new THREE.Group();
+    const phoneBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.19, 0.014),
+      new THREE.MeshStandardMaterial({ color: 0x111418, roughness: 0.25 })
+    );
+    const phoneScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.095, 0.165),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+    );
+    phoneScreen.position.z = -0.009;
+    phoneScreen.rotation.y = Math.PI;
+    const screenGlow = new THREE.PointLight(0x7dd3fc, 0.85, 1.2);
+    screenGlow.position.set(0, 0.02, -0.08);
+
+    phoneGrp.add(phoneBody, phoneScreen, screenGlow);
+    phoneGrp.position.set(0, 0.27, 0.38);
+    phoneGrp.rotation.x = -0.58;
+    guy.userData.upperBody.add(phoneGrp);
+    guy.userData.phoneGrp = phoneGrp;
+
+    // Position both arms neatly toward the phone
+    guy.userData.leftArm.rotation.set(0.15, 0.25, 0);
+    guy.userData.rightArm.rotation.set(0.15, -0.25, 0);
+
+    this.fifthGuy = guy;
+    this.scene.add(guy);
+  }
+
+  getFifthGuyScreenPos() {
+    if (!this.fifthGuy || !this.canvas) return null;
+    const worldPos = new THREE.Vector3(2.05, 1.56, -2.42);
+    worldPos.project(this.camera);
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: ((worldPos.x + 1) / 2) * rect.width,
+      y: ((-worldPos.y + 1) / 2) * rect.height,
+    };
+  }
+
+  throwSlipperAtFifthGuy(fromRel = 0, onImpact = null) {
+    const start = this.getSeatHandOrigin(fromRel).clone();
+    if (fromRel === 0) start.set(0.25, 0.92, 1.35);
+    const hitPoint = this.fifthGuyHitTarget.clone();
+    const bounceEnd = new THREE.Vector3(1.52, 0.03, -2.05);
+
+    const slipper = buildSlipper3D();
+    slipper.position.copy(start);
+    this.scene.add(slipper);
+
+    // Quick throw motion if thrown by seat 1..3
+    const thrower = this.characters[fromRel];
+    if (thrower) {
+      this.activeAnimations.push({
+        elapsed: 0,
+        duration: 0.36,
+        update: (t) => {
+          thrower.userData.rightArm.rotation.x = -Math.sin(t * Math.PI) * 1.1;
+        },
+        done: () => {
+          thrower.userData.rightArm.rotation.x = 0;
+        },
+      });
+    }
+
+    let impacted = false;
+    this.activeAnimations.push({
+      elapsed: 0,
+      duration: 1.45,
+      update: (t) => {
+        if (t < 0.48) {
+          // Flying & spinning end-over-end straight toward the 5th guy!
+          const p = t / 0.48;
+          slipper.position.lerpVectors(start, hitPoint, p);
+          slipper.position.y += Math.sin(p * Math.PI) * 0.72;
+          slipper.rotation.x = p * Math.PI * 6;
+          slipper.rotation.z = p * Math.PI * 2;
+        } else {
+          if (!impacted) {
+            impacted = true;
+            this.fifthGuyFlinchUntil = performance.now() + 1850;
+            this.spawnSparkBurst(hitPoint);
+            if (onImpact) onImpact();
+          }
+          // Bounce off his head/chest onto the grey rug!
+          const p = (t - 0.48) / 0.52;
+          slipper.position.lerpVectors(hitPoint, bounceEnd, p);
+          slipper.position.y = Math.max(
+            0.03,
+            hitPoint.y * (1 - p) + Math.sin(p * Math.PI) * 0.35
+          );
+          slipper.rotation.x += 0.22;
+          slipper.rotation.y += 0.14;
+        }
+      },
+      done: () => {
+        // Leave slipper on the rug briefly, then remove
+        setTimeout(() => {
+          this.scene.remove(slipper);
+        }, 1200);
+      },
+    });
   }
 
   buildTableAndProps() {
@@ -1425,12 +1773,44 @@ export class BeloteScene3D {
     const now = performance.now();
     const tSec = now * 0.001;
 
-    // Gentle idle breathing for characters
+    // Gentle idle breathing + natural eye blinking for table characters
     for (let rel = 1; rel <= 3; rel++) {
       const ch = this.characters[rel];
       if (!ch) continue;
       ch.userData.headGroup.rotation.y = Math.sin(tSec * 0.9 + rel * 2.1) * 0.07;
-      ch.userData.upperBody.position.y = 0.52 + Math.sin(tSec * 1.7 + rel) * 0.006;
+      ch.userData.upperBody.position.y = 0.49 + Math.sin(tSec * 1.7 + rel) * 0.006;
+
+      ch.userData.blinkTimer -= dt;
+      if (ch.userData.blinkTimer <= 0) {
+        ch.userData.blinkTimer = 2.8 + Math.random() * 3.5;
+      }
+      if (ch.userData.eyesGroup) {
+        ch.userData.eyesGroup.scale.y = ch.userData.blinkTimer < 0.12 ? 0.12 : 1;
+      }
+    }
+
+    // 5th Guy on the Yellow Armchair: phone scrolling + slipper bonk flinch!
+    if (this.fifthGuy) {
+      const fg = this.fifthGuy.userData;
+      if (now < this.fifthGuyFlinchUntil) {
+        const rem = (this.fifthGuyFlinchUntil - now) / 1850;
+        fg.upperBody.rotation.x = -0.34 - Math.sin(rem * Math.PI) * 0.15;
+        fg.headGroup.rotation.x = -0.15;
+        fg.headGroup.rotation.y = Math.sin(tSec * 18) * 0.32;
+        fg.leftArm.rotation.x = -0.55;
+        fg.rightArm.rotation.x = -0.65;
+        if (fg.phoneGrp) fg.phoneGrp.position.y = 0.38;
+      } else {
+        fg.upperBody.rotation.x += (-0.18 - fg.upperBody.rotation.x) * 0.08;
+        fg.headGroup.rotation.x += (0.34 - fg.headGroup.rotation.x) * 0.08;
+        fg.headGroup.rotation.y += (Math.sin(tSec * 0.6) * 0.05 - fg.headGroup.rotation.y) * 0.08;
+        // Subtle thumb-scrolling motion on phone
+        fg.rightArm.rotation.x = 0.15 + Math.sin(tSec * 4.5) * 0.05;
+        fg.leftArm.rotation.x += (0.15 - fg.leftArm.rotation.x) * 0.1;
+        if (fg.phoneGrp) {
+          fg.phoneGrp.position.y += (0.27 - fg.phoneGrp.position.y) * 0.1;
+        }
+      }
     }
 
     // Pen scribble animation on notebook when writing scores!
@@ -1497,6 +1877,7 @@ export class BeloteScene3D {
     this.destroyed = true;
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointerMove);
+    this.canvas.removeEventListener('click', this.handleCanvasClick);
     this.renderer.dispose();
   }
 }

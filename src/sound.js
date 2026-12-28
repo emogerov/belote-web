@@ -179,6 +179,29 @@ class SoundManager {
       src.start(start);
     }
   }
+
+  slipperWhoosh() {
+    this.playTone(220, 0.14, 'sine', 0.06, 0);
+    this.playTone(340, 0.12, 'sine', 0.05, 0.06);
+  }
+
+  slipperBonk() {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Funny hollow cartoon bonk!
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(340, now);
+    osc.frequency.exponentialRampToValueAtTime(115, now + 0.14);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.18);
+  }
 }
 
 export const sound = new SoundManager();

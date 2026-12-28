@@ -15,6 +15,7 @@ import {
   PARTNER_REPLIES_PRAISE,
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
+  FIFTH_GUY_REACTIONS,
 } from './constants.js';
 import { teamOf, partnerOf, isTrumpSuit } from './rules.js';
 import { BeloteEngine } from './engine.js';
@@ -57,7 +58,9 @@ const appState = {
   drunkLevel: 0,
   drunkDialogueFired: false,
   banterTimers: [null, null, null, null],
+  fifthGuyBubbleTimer: null,
   lastBanterAt: 0,
+  lastSlipperAt: 0,
 };
 
 let engine = null;
@@ -71,7 +74,9 @@ async function ensureScene3D() {
   scene3dLoading = true;
   try {
     const mod = await import('./scene3d.js');
-    scene3d = new mod.BeloteScene3D(canvas);
+    scene3d = new mod.BeloteScene3D(canvas, {
+      onFifthGuyClicked: () => throwSlipperNow(),
+    });
     $('table-felt').classList.add('scene3d-active');
     if (appState.currentView) {
       syncScene3DFromView(appState.currentView);
@@ -159,6 +164,9 @@ const net = new MultiplayerManager({
   onBanter: (payload) => {
     handleIncomingBanter(payload);
   },
+  onSlipperThrow: (payload) => {
+    handleIncomingSlipperThrow(payload);
+  },
 });
 
 /* ==================== HELPERS ==================== */
@@ -216,6 +224,7 @@ function handleGameEventAudioAndToast(ev) {
   else if (ev.type === 'trick_collect') {
     sound.trickCollect();
     maybeCasualTableSip();
+    maybeRandomBotSlipperThrow();
   } else if (ev.type === 'belote') {
     sound.belote();
     showToast('👑 Белот! (+20)');
@@ -351,6 +360,7 @@ function renderDrinkPickers() {
         if (closePopover) {
           $('table-drink-popover').classList.add('hidden');
   $('banter-popover').classList.add('hidden');
+  $('fifth-guy-bubble').classList.add('hidden');
   for (let rel = 0; rel < 4; rel++) {
     $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
   }
@@ -571,6 +581,83 @@ function maybeCasualTableSip() {
   if (scene3d) scene3d.animateSip(rel, st.level);
 }
 
+function showFifthGuyReaction(text) {
+  const el = $('fifth-guy-bubble');
+  if (!el) return;
+  if (appState.fifthGuyBubbleTimer) clearTimeout(appState.fifthGuyBubbleTimer);
+
+  const pos = scene3d?.getFifthGuyScreenPos?.();
+  if (pos) {
+    el.style.left = `${Math.max(90, Math.min(window.innerWidth - 90, pos.x))}px`;
+    el.style.top = `${Math.max(70, pos.y)}px`;
+    el.style.right = 'auto';
+  }
+  el.textContent = text;
+  el.classList.remove('hidden');
+  void el.offsetWidth;
+  appState.fifthGuyBubbleTimer = setTimeout(() => {
+    el.classList.add('hidden');
+    appState.fifthGuyBubbleTimer = null;
+  }, 3000);
+}
+
+function handleIncomingSlipperThrow(payload) {
+  const viewerSeat = getMyAbsSeat();
+  const fromSeat = typeof payload?.fromSeat === 'number' ? payload.fromSeat : viewerSeat;
+  const fromRel = (fromSeat - viewerSeat + 4) % 4;
+  const reaction =
+    payload?.reaction ||
+    FIFTH_GUY_REACTIONS[Math.floor(Math.random() * FIFTH_GUY_REACTIONS.length)];
+
+  sound.slipperWhoosh();
+  if (scene3d) {
+    scene3d.throwSlipperAtFifthGuy(fromRel, () => {
+      sound.slipperBonk();
+      showFifthGuyReaction(reaction);
+    });
+  } else {
+    setTimeout(() => {
+      sound.slipperBonk();
+      showFifthGuyReaction(reaction);
+    }, 450);
+  }
+}
+
+function throwSlipperNow() {
+  const now = Date.now();
+  if (now - appState.lastSlipperAt < 1300) return;
+  appState.lastSlipperAt = now;
+
+  const reaction =
+    FIFTH_GUY_REACTIONS[Math.floor(Math.random() * FIFTH_GUY_REACTIONS.length)];
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendSlipperThrow(reaction);
+  } else {
+    handleIncomingSlipperThrow({ fromSeat: getMyAbsSeat(), reaction });
+  }
+}
+
+function maybeRandomBotSlipperThrow() {
+  // Occasionally (~12% per trick) a bot spontaneously throws a slipper at the 5th guy!
+  if (appState.mode === 'online_guest') return;
+  const view = appState.currentView;
+  if (!view || Math.random() > 0.12) return;
+  const botSeats = view.seats.filter((s) => s.isBot);
+  if (botSeats.length === 0) return;
+  const thrower = botSeats[Math.floor(Math.random() * botSeats.length)];
+  const reaction =
+    FIFTH_GUY_REACTIONS[Math.floor(Math.random() * FIFTH_GUY_REACTIONS.length)];
+  setTimeout(() => {
+    if (!appState.currentView) return;
+    if (appState.mode === 'online_host') {
+      net.broadcastSlipperThrow({ fromSeat: thrower.seat, reaction });
+    } else {
+      handleIncomingSlipperThrow({ fromSeat: thrower.seat, reaction });
+    }
+  }, 550);
+}
+
 function showBanterBubble(absSeat, text, kind = 'praise') {
   const viewerSeat = getMyAbsSeat();
   const rel = (absSeat - viewerSeat + 4) % 4;
@@ -731,6 +818,8 @@ function renderAvatarCreator() {
   renderSwatches('av-skin', AVATAR_OPTIONS.skins, 'skin');
   renderChips('av-hair-style', AVATAR_OPTIONS.hairStyles, 'hairStyle');
   renderSwatches('av-hair-color', AVATAR_OPTIONS.hairColors, 'hairColor');
+  renderChips('av-facial-hair', AVATAR_OPTIONS.facialHair, 'facialHair');
+  renderChips('av-top-style', AVATAR_OPTIONS.topStyles, 'topStyle');
   renderSwatches('av-outfit', AVATAR_OPTIONS.outfits, 'outfit');
   renderChips('av-accessory', AVATAR_OPTIONS.accessories, 'accessory');
 }
@@ -1521,11 +1610,12 @@ function initUI() {
     $('avatar-creator-panel').classList.toggle('hidden');
   });
 
-  // Partner banter popover toggle
+  // Partner banter popover toggle & slipper throw button
   $('btn-banter').addEventListener('click', (e) => {
     e.stopPropagation();
     $('banter-popover').classList.toggle('hidden');
   });
+  $('btn-throw-slipper').addEventListener('click', throwSlipperNow);
 
   // Drink cup, drink switcher, and chips sober-up wiring
   $('btn-drink-cup').addEventListener('click', takeMySip);
@@ -1747,6 +1837,7 @@ function exitToMenu() {
   applyDrunkVisuals();
   $('table-drink-popover').classList.add('hidden');
   $('banter-popover').classList.add('hidden');
+  $('fifth-guy-bubble').classList.add('hidden');
   for (let rel = 0; rel < 4; rel++) {
     $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
   }

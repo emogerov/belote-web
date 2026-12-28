@@ -30,6 +30,7 @@ export class MultiplayerManager {
     this.getLocalOnlineRecords = callbacks.getLocalOnlineRecords || (() => []);
     this.onDrinkEvent = callbacks.onDrinkEvent || (() => {});
     this.onBanter = callbacks.onBanter || (() => {});
+    this.onSlipperThrow = callbacks.onSlipperThrow || (() => {});
 
     this.peer = null;
     this.role = 'offline'; // 'offline' | 'host' | 'guest'
@@ -261,6 +262,14 @@ export class MultiplayerManager {
         text: String(msg.payload.text || '').slice(0, 70),
         kind: validKinds.includes(msg.payload.kind) ? msg.payload.kind : 'praise',
       });
+      return;
+    }
+
+    if (msg.type === 'slipper_throw') {
+      this.broadcastSlipperThrow({
+        fromSeat: senderSeatObj.seat,
+        reaction: msg.reaction || null,
+      });
     }
   }
 
@@ -376,6 +385,25 @@ export class MultiplayerManager {
       this.broadcastDrinkEvent({ ...payload, seat: this.mySeat });
     } else if (this.role === 'guest' && this.hostConn && this.hostConn.open) {
       this.hostConn.send({ type: 'drink_event', payload });
+    }
+  }
+
+  broadcastSlipperThrow(payload) {
+    this.onSlipperThrow(payload);
+    if (this.role === 'host') {
+      for (const conn of this.connections.values()) {
+        if (conn.open) {
+          conn.send({ type: 'slipper_throw', payload });
+        }
+      }
+    }
+  }
+
+  sendSlipperThrow(reaction) {
+    if (this.role === 'host') {
+      this.broadcastSlipperThrow({ fromSeat: this.mySeat, reaction });
+    } else if (this.role === 'guest' && this.hostConn && this.hostConn.open) {
+      this.hostConn.send({ type: 'slipper_throw', reaction });
     }
   }
 
@@ -538,6 +566,8 @@ export class MultiplayerManager {
             this.onDrinkEvent(msg.payload);
           } else if (msg.type === 'banter' && msg.payload) {
             this.onBanter(msg.payload);
+          } else if (msg.type === 'slipper_throw' && msg.payload) {
+            this.onSlipperThrow(msg.payload);
           }
         });
 

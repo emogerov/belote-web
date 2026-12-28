@@ -191,13 +191,14 @@ export const AVATAR_OPTIONS = {
     { id: 'female', label: 'Жена' },
   ],
   skins: [
-    { id: 'light', color: '#f6d5b8', label: 'Светла' },
-    { id: 'warm', color: '#e5b58a', label: 'Топла' },
-    { id: 'tan', color: '#c68c5d', label: 'Загар' },
-    { id: 'deep', color: '#8d5837', label: 'Тъмна' },
+    { id: 'light', color: '#f5d4b6', label: 'Светла' },
+    { id: 'warm', color: '#e4b388', label: 'Топла' },
+    { id: 'tan', color: '#c48a5b', label: 'Загар' },
+    { id: 'deep', color: '#8a5534', label: 'Тъмна' },
   ],
   hairStyles: [
     { id: 'short', label: 'Къса' },
+    { id: 'tousled', label: 'Разрошена' },
     { id: 'long', label: 'Дълга' },
     { id: 'ponytail', label: 'Опашка' },
     { id: 'curly', label: 'Къдрава' },
@@ -206,13 +207,26 @@ export const AVATAR_OPTIONS = {
   hairColors: [
     { id: 'dark', color: '#1f1a17', label: 'Черна' },
     { id: 'brown', color: '#5c3a21', label: 'Кестенява' },
+    { id: 'lightBrown', color: '#8b6844', label: 'Светлокестенява' },
     { id: 'blonde', color: '#d9b45b', label: 'Руса' },
     { id: 'ginger', color: '#b4532a', label: 'Рижава' },
     { id: 'gray', color: '#9ca3af', label: 'Сива' },
   ],
+  facialHair: [
+    { id: 'none', label: 'Без' },
+    { id: 'mustache', label: 'Мустак' },
+    { id: 'stubble', label: 'Набола' },
+    { id: 'beard', label: 'Брада' },
+  ],
+  topStyles: [
+    { id: 'hoodie', label: 'Суичър' },
+    { id: 'tshirt', label: 'Тениска' },
+    { id: 'sweater', label: 'Пуловер' },
+  ],
   outfits: [
-    { id: 'black', color: '#1b1d22', label: 'Черен суичър' },
-    { id: 'olive', color: '#3b4238', label: 'Масленозелено' },
+    { id: 'black', color: '#1b1d22', label: 'Черно' },
+    { id: 'olive', color: '#3b4438', label: 'Масленозелено' },
+    { id: 'teal', color: '#009680', label: 'Тюркоазено' },
     { id: 'navy', color: '#1e3a5f', label: 'Тъмносиньо' },
     { id: 'burgundy', color: '#6b1d2f', label: 'Бордо' },
     { id: 'mustard', color: '#ca8a04', label: 'Горчица' },
@@ -222,6 +236,7 @@ export const AVATAR_OPTIONS = {
     { id: 'none', label: 'Без' },
     { id: 'glasses', label: 'Очила' },
     { id: 'shades', label: 'Слънчеви' },
+    { id: 'headShades', label: 'На чело' },
     { id: 'cap', label: 'Шапка' },
   ],
 };
@@ -231,16 +246,39 @@ export const DEFAULT_USER_AVATAR = {
   skin: 'light',
   hairStyle: 'short',
   hairColor: 'brown',
+  facialHair: 'none',
+  topStyle: 'hoodie',
   outfit: 'olive',
   accessory: 'none',
 };
 
 // Inspired by the cozy apartment players!
 export const DEFAULT_BOT_AVATARS = [
-  { gender: 'male', skin: 'light', hairStyle: 'short', hairColor: 'brown', outfit: 'olive', accessory: 'none' },
-  { gender: 'female', skin: 'light', hairStyle: 'ponytail', hairColor: 'blonde', outfit: 'black', accessory: 'none' },
-  { gender: 'male', skin: 'warm', hairStyle: 'short', hairColor: 'dark', outfit: 'olive', accessory: 'none' },
-  { gender: 'female', skin: 'warm', hairStyle: 'long', hairColor: 'brown', outfit: 'burgundy', accessory: 'glasses' },
+  { gender: 'male', skin: 'light', hairStyle: 'short', hairColor: 'brown', facialHair: 'stubble', topStyle: 'sweater', outfit: 'olive', accessory: 'none' },
+  { gender: 'female', skin: 'light', hairStyle: 'ponytail', hairColor: 'blonde', facialHair: 'none', topStyle: 'hoodie', outfit: 'black', accessory: 'none' },
+  { gender: 'male', skin: 'warm', hairStyle: 'short', hairColor: 'dark', facialHair: 'stubble', topStyle: 'sweater', outfit: 'olive', accessory: 'none' },
+  { gender: 'female', skin: 'warm', hairStyle: 'long', hairColor: 'brown', facialHair: 'none', topStyle: 'sweater', outfit: 'burgundy', accessory: 'glasses' },
+];
+
+// The 5th guy chilling on the yellow armchair with his phone (from the user's 5 photos!)
+export const FIFTH_GUY_AVATAR = {
+  gender: 'male',
+  skin: 'light',
+  hairStyle: 'tousled',
+  hairColor: 'lightBrown',
+  facialHair: 'mustache',
+  topStyle: 'tshirt',
+  outfit: 'teal',
+  accessory: 'headShades',
+};
+
+export const FIFTH_GUY_REACTIONS = [
+  'Еййй! К\'во ме целиш бе?! 😠',
+  'Ох! Кой хвърли чехъла?! 🩴',
+  'Оставете ме бе, гледам клипче! 📱',
+  'Точно в главата, сериозно ли?! 🤕',
+  'Играйте си белота, стига сте ме целили! 😂',
+  'Ало, ще ви хвърля телефона! 😤',
 ];
 
 // Distinct bot risk profiles (0.0 cautious -> 1.0 daring)
