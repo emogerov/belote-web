@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Български Белот</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%23f6f1e6%22/><text x=%2250%22 y=%2268%22 text-anchor=%22middle%22 font-size=%2258%22 fill=%22%23b9262b%22>♥</text></svg>" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
   <script type="importmap">
     {
       "imports": {
@@ -15,7 +15,7 @@
   </script>
   <!-- MQTT over WSS for reliable mobile + desktop online rooms on GitHub Pages -->
   <script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
-  <script type="module" src="./src/main.js?v=4"></script>
+  <script type="module" src="./src/main.js?v=5"></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -313,7 +313,6 @@
         <!-- BOTTOM SEAT (YOU) -->
         <div class="seat-zone seat-bottom" data-rel="0">
           <div class="action-bubble hidden" id="bubble-rel-0"></div>
-          <div class="banter-bubble hidden" id="banter-bubble-rel-0"></div>
 
           <!-- Optional Announcements / Belote Toggles -->
           <div id="declare-bar" class="declare-bar hidden">
@@ -345,6 +344,9 @@
           </div>
         </div>
 
+        <!-- YOUR OWN SPEECH BUBBLE (TOP-LEVEL Z-INDEX SO IT IS ALWAYS VISIBLE ON PHONES!) -->
+        <div class="banter-bubble banter-bubble-self hidden" id="banter-bubble-rel-0"></div>
+
         <!-- 5TH GUY (YELLOW ARMCHAIR) FLOATING REACTION BUBBLE -->
         <div id="fifth-guy-bubble" class="fifth-guy-bubble hidden"></div>
 
@@ -354,39 +356,39 @@
             <div id="banter-categories-box"></div>
           </div>
           <div class="banter-btn-row">
-            <button id="btn-banter" class="dock-circle-btn" type="button" title="Коментар на масата" aria-label="Коментар">
-              <svg viewBox="0 0 24 24" class="ui-svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span class="dock-btn-label">Коментар</span>
+            <button id="btn-banter" class="dock-tile-btn" type="button" title="Коментар на масата" aria-label="Коментар">
+              <span class="dock-tile-icon">
+                <svg viewBox="0 0 24 24" class="ui-svg-lg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+              </span>
+              <span class="dock-tile-caption">Чат</span>
             </button>
-            <button id="btn-throw-slipper" class="dock-circle-btn slipper-btn" type="button" title="Хвърли чехъл по 5-ия човек" aria-label="Хвърли чехъл">
-              <span class="slipper-emoji" aria-hidden="true">🩴</span>
-              <span class="dock-btn-label">Чехъл</span>
+            <button id="btn-throw-slipper" class="dock-tile-btn slipper-btn" type="button" title="Хвърли чехъл по 5-ия човек" aria-label="Хвърли чехъл">
+              <span class="dock-tile-icon slipper-emoji" aria-hidden="true">🩴</span>
+              <span class="dock-tile-caption">Чехъл</span>
             </button>
           </div>
         </div>
 
-        <!-- PLAYER DRINK, SMOKE & CHIPS DOCK (BOTTOM-RIGHT) -->
+        <!-- OPTIONAL CHIPS SOBER-UP BUTTON (FLOATS CLEANLY ABOVE CARDS SO YOU CAN PLAY DIZZY!) -->
+        <button id="btn-eat-chips" class="chips-btn hidden" type="button" title="По желание: хапни чипс да отрезнееш">
+          <span id="chips-callout-text" class="chips-callout">май не ти е добре, хапни малко</span>
+          <span class="chips-body">
+            <span id="chips-icon-slot" class="chips-icon-slot"></span>
+            <span class="chips-label">Чипс</span>
+          </span>
+        </button>
+
+        <!-- PLAYER DRINK & SMOKE DOCK (BOTTOM-RIGHT) -->
         <div id="my-drink-dock" class="drink-dock">
-          <button id="btn-eat-chips" class="chips-btn hidden" type="button" title="Хапни чипс да отрезнееш">
-            <span class="chips-callout">май не ти е добре, хапни малко</span>
-            <span class="chips-body">
-              <span id="chips-icon-slot" class="chips-icon-slot"></span>
-              <span class="chips-label">Чипс</span>
-            </span>
-          </button>
-
-          <button id="btn-puff-smoke" class="dock-circle-btn smoke-btn hidden" type="button" title="Дръпни">
+          <button id="btn-puff-smoke" class="dock-tile-btn smoke-btn hidden" type="button" title="Дръпни">
             <span id="my-smoke-slot" class="smoke-icon-slot"></span>
+            <span class="dock-tile-caption" id="my-smoke-caption">Цигара</span>
           </button>
 
-          <div class="cup-controls">
-            <div id="table-drink-popover" class="table-drink-popover hidden"></div>
-            <button id="btn-change-drink" class="change-drink-btn" type="button" title="Смени питието">▾</button>
-            <button id="btn-drink-cup" class="drink-cup-btn" type="button" title="Кликни да отпиеш">
-              <span class="cup-visual" id="my-cup-visual"></span>
-              <span class="cup-caption" id="my-cup-caption">Бира</span>
-            </button>
-          </div>
+          <button id="btn-drink-cup" class="dock-tile-btn drink-cup-btn" type="button" title="Кликни да отпиеш">
+            <span class="cup-visual" id="my-cup-visual"></span>
+            <span class="dock-tile-caption" id="my-cup-caption">Бира</span>
+          </button>
         </div>
 
         <!-- NOTEBOOK-ONLY END-OF-ROUND / END-OF-GAME FLOATING ACTION BAR -->

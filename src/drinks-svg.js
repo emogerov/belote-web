@@ -268,38 +268,74 @@ export function renderChipsSVG() {
 
 /**
  * Clean realistic SVG icons for cigarette, cigar, joint, or none.
+ * Dynamically shortens as `level` (0..100) burns down, showing a stub/butt at 0.
  */
-export function renderSmokeSVG(smokeId, sizeClass = 'icon') {
+export function renderSmokeSVG(smokeId, sizeClass = 'icon', level = 100) {
+  const pct = Math.max(0, Math.min(100, Number(level) || 0));
+  const frac = pct / 100;
+
   if (smokeId === 'cigar') {
+    const bodyW = 7 + 24 * frac;
+    const tipX = 4 + bodyW;
+    const smokeWisp =
+      pct > 0
+        ? `<path d="M${(tipX - 2).toFixed(1)} 10 Q${(tipX + 1).toFixed(1)} 5 ${(tipX - 2).toFixed(1)} 2 M${(tipX + 2).toFixed(1)} 9 Q${(tipX + 5).toFixed(1)} 5 ${(tipX + 3).toFixed(1)} 2" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-linecap="round" opacity="0.72" />`
+        : '';
+    const ember =
+      pct > 0
+        ? `<rect x="${(tipX - 1).toFixed(1)}" y="13.5" width="4" height="7" rx="1.4" fill="#a8a29e" />
+           <rect x="${(tipX + 2.2).toFixed(1)}" y="14" width="2.2" height="6" rx="1" fill="#f97316" class="smoke-ember" />`
+        : `<rect x="${(tipX - 1).toFixed(1)}" y="13.5" width="3.5" height="7" rx="1.4" fill="#78716c" />`;
+    const band = pct >= 30 ? `<rect x="12" y="13" width="4.5" height="8" fill="#d97706" />` : '';
     return `
       <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 44 28" aria-hidden="true">
-        <path d="M32 10 Q34 5 31 2 M36 9 Q39 5 37 2" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
-        <rect x="4" y="13" width="31" height="8" rx="3.5" fill="#7c3f1d" stroke="#451a03" stroke-width="1.2" />
-        <rect x="14" y="13" width="5" height="8" fill="#d97706" />
-        <rect x="33" y="13.5" width="4.5" height="7" rx="1.5" fill="#a8a29e" />
-        <rect x="36.5" y="14" width="2.2" height="6" rx="1" fill="#f97316" />
+        ${smokeWisp}
+        <rect x="4" y="13" width="${bodyW.toFixed(1)}" height="8" rx="3.2" fill="#7c3f1d" stroke="#451a03" stroke-width="1.2" />
+        ${band}
+        ${ember}
       </svg>
     `;
   }
   if (smokeId === 'joint') {
+    const endX = 11 + 24 * frac;
+    const topY = 15.2 - 2.7 * frac;
+    const botY = 18.8 + 0.7 * frac;
+    const smokeWisp =
+      pct > 0
+        ? `<path d="M${(endX - 1).toFixed(1)} 9 Q${(endX + 2).toFixed(1)} 5 ${(endX - 1).toFixed(1)} 2 M${(endX + 3).toFixed(1)} 10 Q${(endX + 6).toFixed(1)} 6 ${(endX + 4).toFixed(1)} 3" fill="none" stroke="#86efac" stroke-width="1.5" stroke-linecap="round" opacity="0.82" />`
+        : '';
+    const ember =
+      pct > 0
+        ? `<rect x="${(endX - 0.5).toFixed(1)}" y="${(topY + 0.6).toFixed(1)}" width="3" height="${(botY - topY - 1.2).toFixed(1)}" rx="1" fill="#78716c" />
+           <rect x="${(endX + 1.8).toFixed(1)}" y="${(topY + 1).toFixed(1)}" width="2" height="${(botY - topY - 2).toFixed(1)}" rx="0.8" fill="#ea580c" class="smoke-ember" />`
+        : `<rect x="${(endX - 0.5).toFixed(1)}" y="15" width="2.5" height="4" rx="0.8" fill="#78716c" />`;
     return `
       <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 44 28" aria-hidden="true">
-        <path d="M34 9 Q36 5 33 2 M38 10 Q41 6 39 3" fill="none" stroke="#a7f3d0" stroke-width="1.5" stroke-linecap="round" opacity="0.8" />
-        <polygon points="4,16 12,15.2 35,12.5 36,19.5 12,18.8 4,18" fill="#f5f0e1" stroke="#b5aa93" stroke-width="1.1" />
+        ${smokeWisp}
+        <polygon points="4,16 11,${15.2} ${endX.toFixed(1)},${topY.toFixed(1)} ${(endX + 0.5).toFixed(1)},${botY.toFixed(1)} 11,18.8 4,18" fill="#f5f0e1" stroke="#b5aa93" stroke-width="1.1" />
         <polygon points="4,16 11,15.3 11,18.7 4,18" fill="#d6c5a3" />
-        <rect x="35" y="13.3" width="3" height="5.4" rx="1" fill="#78716c" />
-        <rect x="37" y="13.8" width="2" height="4.4" rx="0.8" fill="#ea580c" />
+        ${ember}
       </svg>
     `;
   }
   if (smokeId === 'cigarette') {
+    const paperW = Math.max(2, 20 * frac);
+    const tipX = 15 + paperW;
+    const smokeWisp =
+      pct > 0
+        ? `<path d="M${(tipX).toFixed(1)} 10 Q${(tipX + 2.5).toFixed(1)} 6 ${(tipX - 0.5).toFixed(1)} 3" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-linecap="round" opacity="0.72" />`
+        : '';
+    const ember =
+      pct > 0
+        ? `<rect x="${tipX.toFixed(1)}" y="14.7" width="3" height="5.1" rx="0.8" fill="#94a3b8" />
+           <rect x="${(tipX + 2).toFixed(1)}" y="15" width="1.9" height="4.5" rx="0.6" fill="#ef4444" class="smoke-ember" />`
+        : `<rect x="${tipX.toFixed(1)}" y="14.7" width="2.4" height="5.1" rx="0.8" fill="#64748b" />`;
     return `
       <svg class="smoke-svg smoke-svg-${sizeClass}" viewBox="0 0 44 28" aria-hidden="true">
-        <path d="M35 10 Q37 6 34 3" fill="none" stroke="#9ca3af" stroke-width="1.4" stroke-linecap="round" opacity="0.7" />
+        ${smokeWisp}
         <rect x="4" y="14.5" width="11" height="5.5" rx="1.2" fill="#d98b3a" stroke="#9a5c1d" stroke-width="0.9" />
-        <rect x="15" y="14.5" width="20" height="5.5" fill="#fafaf9" stroke="#cbd5e1" stroke-width="0.9" />
-        <rect x="35" y="14.7" width="3" height="5.1" rx="0.8" fill="#94a3b8" />
-        <rect x="37" y="15" width="1.8" height="4.5" rx="0.6" fill="#ef4444" />
+        <rect x="15" y="14.5" width="${paperW.toFixed(1)}" height="5.5" fill="#fafaf9" stroke="#cbd5e1" stroke-width="0.9" />
+        ${ember}
       </svg>
     `;
   }

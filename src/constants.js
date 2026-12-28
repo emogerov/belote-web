@@ -129,10 +129,10 @@ export const DRINKS = [
 ];
 
 export const SMOKES = [
-  { id: 'none', name: 'Без' },
-  { id: 'cigarette', name: 'Цигара' },
-  { id: 'cigar', name: 'Пура' },
-  { id: 'joint', name: 'Коз' },
+  { id: 'none', name: 'Без', maxPuffs: 0, refillLabel: '' },
+  { id: 'cigarette', name: 'Цигара', maxPuffs: 4, refillLabel: 'Запали' },
+  { id: 'cigar', name: 'Пура', maxPuffs: 5, refillLabel: 'Запали' },
+  { id: 'joint', name: 'Коз', maxPuffs: 4, refillLabel: 'Свий' },
 ];
 
 export const BANTER_CATEGORIES = [

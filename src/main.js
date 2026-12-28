@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=4';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=4';
-import { BeloteEngine } from './engine.js?v=4';
-import { MultiplayerManager } from './network.js?v=4';
-import { sound } from './sound.js?v=4';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=4';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=4';
+} from './constants.js?v=5';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=5';
+import { BeloteEngine } from './engine.js?v=5';
+import { MultiplayerManager } from './network.js?v=5';
+import { sound } from './sound.js?v=5';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=5';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=5';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=4';
+} from './storage.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 
@@ -56,14 +56,26 @@ const appState = {
     { drinkId: 'whiskey', level: 100 },
     { drinkId: 'cocktail', level: 100 },
   ],
-  seatSmokes: ['none', 'none', 'none', 'none'],
+  seatSmokes: [
+    { smokeId: 'none', level: 100 },
+    { smokeId: 'none', level: 100 },
+    { smokeId: 'none', level: 100 },
+    { smokeId: 'none', level: 100 },
+  ],
   recentSipTimes: [],
+  recentPuffTimes: [],
+  smokeStartedAt: 0,
+  fastSmokeCommentFired: false,
   drunkLevel: 0,
   drunkDialogueFired: false,
+  highLevel: 0,
+  highDialogueFired: false,
   banterTimers: [null, null, null, null],
   fifthGuyBubbleTimer: null,
   centerCalloutTimer: null,
   lastBanterAt: 0,
+  lastLocalBanterText: '',
+  lastLocalBanterTs: 0,
   lastSlipperAt: 0,
 };
 
@@ -77,7 +89,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=4');
+    const mod = await import('./scene3d.js?v=5');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
@@ -106,7 +118,7 @@ function syncScene3DFromView(view) {
     const abs = (viewerSeat + rel) % 4;
     seatsByRel[rel] = view.seats[abs];
     drinksByRel[rel] = appState.seatDrinks[abs] || { drinkId: 'beer', level: 100 };
-    smokesByRel[rel] = appState.seatSmokes[abs] || 'none';
+    smokesByRel[rel] = appState.seatSmokes[abs] || { smokeId: 'none', level: 100 };
   }
   scene3d.syncSeats(seatsByRel, viewerSeat);
   scene3d.syncDrinks(drinksByRel);
@@ -364,22 +376,31 @@ function getMyAbsSeat() {
   return 0;
 }
 
+function getSmokeById(id) {
+  return SMOKES.find((s) => s.id === id) || SMOKES[0];
+}
+
 function initTableDrinks() {
   const mySeat = getMyAbsSeat();
   const others = DRINKS.filter((d) => d.id !== appState.myDrinkId);
   for (let s = 0; s < 4; s++) {
     if (s === mySeat) {
       appState.seatDrinks[s] = { drinkId: appState.myDrinkId, level: 100 };
-      appState.seatSmokes[s] = appState.mySmokeId;
+      appState.seatSmokes[s] = { smokeId: appState.mySmokeId, level: 100 };
     } else {
       const pick = others[(s + Math.floor(Math.random() * others.length)) % others.length] || DRINKS[0];
       appState.seatDrinks[s] = { drinkId: pick.id, level: 100 };
-      appState.seatSmokes[s] = 'none';
+      appState.seatSmokes[s] = { smokeId: 'none', level: 100 };
     }
   }
   appState.recentSipTimes = [];
+  appState.recentPuffTimes = [];
+  appState.smokeStartedAt = 0;
+  appState.fastSmokeCommentFired = false;
   appState.drunkLevel = 0;
   appState.drunkDialogueFired = false;
+  appState.highLevel = 0;
+  appState.highDialogueFired = false;
   applyDrunkVisuals();
   renderMyCup();
   renderMySmokeBtn();
@@ -390,7 +411,7 @@ function initTableDrinks() {
 
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
     net.sendDrinkEvent({ action: 'select', drinkId: appState.myDrinkId, level: 100 });
-    net.sendSmokeEvent({ action: 'select', smokeId: appState.mySmokeId });
+    net.sendSmokeEvent({ action: 'select', smokeId: appState.mySmokeId, level: 100 });
   }
 }
 
@@ -400,12 +421,14 @@ function selectMySmoke(smokeId) {
     localStorage.setItem('bgbelote_smoke', appState.mySmokeId);
   } catch {}
   const mySeat = getMyAbsSeat();
-  appState.seatSmokes[mySeat] = appState.mySmokeId;
+  appState.seatSmokes[mySeat] = { smokeId: appState.mySmokeId, level: 100 };
+  appState.smokeStartedAt = 0;
+  appState.fastSmokeCommentFired = false;
   renderSmokePicker();
   renderMySmokeBtn();
   if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
-    net.sendSmokeEvent({ action: 'select', smokeId: appState.mySmokeId });
+    net.sendSmokeEvent({ action: 'select', smokeId: appState.mySmokeId, level: 100 });
   }
 }
 
@@ -417,7 +440,7 @@ function renderSmokePicker() {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `smoke-opt ${s.id === appState.mySmokeId ? 'active' : ''}`;
-    btn.innerHTML = `${renderSmokeSVG(s.id, 'icon')}<span>${s.name}</span>`;
+    btn.innerHTML = `${renderSmokeSVG(s.id, 'icon', 100)}<span>${s.name}</span>`;
     btn.addEventListener('click', () => selectMySmoke(s.id));
     box.appendChild(btn);
   }
@@ -426,37 +449,178 @@ function renderSmokePicker() {
 function renderMySmokeBtn() {
   const btn = $('btn-puff-smoke');
   const slot = $('my-smoke-slot');
-  if (!btn || !slot) return;
-  if (!appState.mySmokeId || appState.mySmokeId === 'none') {
+  const caption = $('my-smoke-caption');
+  if (!btn || !slot || !caption) return;
+  const mySeat = getMyAbsSeat();
+  const st = appState.seatSmokes[mySeat] || { smokeId: appState.mySmokeId, level: 100 };
+  if (!st.smokeId || st.smokeId === 'none') {
     btn.classList.add('hidden');
     return;
   }
-  const item = SMOKES.find((s) => s.id === appState.mySmokeId);
-  btn.title = item ? `Дръпни (${item.name})` : 'Дръпни';
-  slot.innerHTML = renderSmokeSVG(appState.mySmokeId, 'btn');
+  const item = getSmokeById(st.smokeId);
+  const empty = st.level <= 0;
+  btn.title = empty
+    ? `${item.refillLabel} (${item.name})`
+    : `Дръпни (${item.name})`;
+  btn.classList.toggle('is-empty', empty);
+  slot.innerHTML = renderSmokeSVG(st.smokeId, 'btn', st.level);
+  caption.textContent = empty ? item.refillLabel : item.name;
   btn.classList.remove('hidden');
 }
 
-function takeMyPuff() {
-  if (!appState.mySmokeId || appState.mySmokeId === 'none') return;
-  sound.puff();
-  if (scene3d) scene3d.animatePuff(0);
+function animateSmokeBtnPuff() {
+  const slot = $('my-smoke-slot');
+  const btn = $('btn-puff-smoke');
+  if (!slot || !btn) return;
+  slot.classList.remove('puffing');
+  void slot.offsetWidth;
+  slot.classList.add('puffing');
+  setTimeout(() => slot.classList.remove('puffing'), 520);
+
+  // Spawn 2 small floating CSS smoke wisps right above the button!
+  for (let i = 0; i < 2; i++) {
+    const wisp = document.createElement('span');
+    wisp.className = 'btn-smoke-wisp';
+    wisp.style.left = `${44 + i * 16}%`;
+    wisp.style.animationDelay = `${i * 110}ms`;
+    btn.appendChild(wisp);
+    setTimeout(() => wisp.remove(), 900);
+  }
+}
+
+function triggerFastSmokeComment(smokerAbsSeat) {
+  const otherSeats = [0, 1, 2, 3].filter((s) => s !== smokerAbsSeat);
+  const speakerSeat = otherSeats[Math.floor(Math.random() * otherSeats.length)];
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
-    net.sendSmokeEvent({ action: 'puff', smokeId: appState.mySmokeId });
+    net.sendSmokeEvent({ action: 'fast_smoke' });
+  } else {
+    setTimeout(() => {
+      if (!appState.currentView) return;
+      handleIncomingBanter({
+        seat: speakerSeat,
+        text: 'Много пушиш...',
+        kind: 'roast',
+      });
+    }, 650);
+  }
+}
+
+function triggerHighDialogue(smokerAbsSeat) {
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendBanter('Бая се надрах', 'shout');
+  } else {
+    handleIncomingBanter({
+      seat: smokerAbsSeat,
+      text: 'Бая се надрах',
+      kind: 'shout',
+    });
+  }
+}
+
+function takeMyPuff() {
+  const mySeat = getMyAbsSeat();
+  const st = appState.seatSmokes[mySeat] || { smokeId: appState.mySmokeId, level: 100 };
+  if (!st.smokeId || st.smokeId === 'none') return;
+  const item = getSmokeById(st.smokeId);
+
+  if (st.level <= 0) {
+    // Reload / light fresh cigarette, cigar, or roll a fresh joint!
+    st.level = 100;
+    appState.seatSmokes[mySeat] = st;
+    appState.smokeStartedAt = 0;
+    appState.fastSmokeCommentFired = false;
+    sound.lighter();
+    renderMySmokeBtn();
+    if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
+    const msg =
+      st.smokeId === 'joint'
+        ? 'Сви си нов коз!'
+        : st.smokeId === 'cigar'
+        ? 'Запали си нова пура!'
+        : 'Запали си нова цигара!';
+    showToast(msg);
+    if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+      net.sendSmokeEvent({ action: 'refill', smokeId: st.smokeId, level: 100 });
+    }
+    return;
+  }
+
+  const now = Date.now();
+  if (!appState.smokeStartedAt) appState.smokeStartedAt = now;
+
+  const step = Math.round(100 / Math.max(1, item.maxPuffs || 4));
+  st.level = Math.max(0, st.level - step);
+  if (st.level < 12) st.level = 0;
+  appState.seatSmokes[mySeat] = st;
+
+  sound.puff();
+  animateSmokeBtnPuff();
+  renderMySmokeBtn();
+  if (scene3d) scene3d.animatePuff(0, st.level);
+
+  // Track fast smoking cadence
+  appState.recentPuffTimes = appState.recentPuffTimes.filter((t) => now - t <= 16000);
+  appState.recentPuffTimes.push(now);
+  const fastPuffs = appState.recentPuffTimes.length;
+  const finishedFast = st.level === 0 && now - appState.smokeStartedAt <= 16000;
+
+  if (st.smokeId === 'joint') {
+    let gain = 10;
+    if (fastPuffs === 2) gain = 20;
+    else if (fastPuffs >= 3) gain = 30;
+    if (finishedFast) gain = Math.max(gain, 40);
+
+    appState.highLevel = Math.min(100, appState.highLevel + gain);
+    applyDrunkVisuals();
+
+    if (appState.highLevel >= 35 && !appState.highDialogueFired) {
+      appState.highDialogueFired = true;
+      triggerHighDialogue(mySeat);
+    }
+  } else if (st.smokeId === 'cigarette' || st.smokeId === 'cigar') {
+    if (!appState.fastSmokeCommentFired && (finishedFast || fastPuffs >= 4)) {
+      appState.fastSmokeCommentFired = true;
+      triggerFastSmokeComment(mySeat);
+    }
+  }
+
+  if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+    net.sendSmokeEvent({ action: 'puff', smokeId: st.smokeId, level: st.level });
   }
 }
 
 function handleIncomingSmokeEvent(payload) {
   if (!payload || typeof payload.seat !== 'number') return;
+  if (payload.action === 'fast_smoke') {
+    if (appState.mode === 'online_host' && appState.currentView) {
+      const others = [0, 1, 2, 3].filter((s) => s !== payload.seat);
+      const speakerSeat = others[Math.floor(Math.random() * others.length)];
+      setTimeout(() => {
+        if (!appState.currentView) return;
+        net.broadcastBanter({
+          seat: speakerSeat,
+          name: appState.currentView.seats[speakerSeat]?.name || 'Играч',
+          text: 'Много пушиш...',
+          kind: 'roast',
+        });
+      }, 650);
+    }
+    return;
+  }
+
   const viewerSeat = getMyAbsSeat();
   if (payload.seat === viewerSeat) return;
-  if (payload.smokeId) {
-    appState.seatSmokes[payload.seat] = payload.smokeId;
-    if (scene3d && appState.currentView) syncScene3DFromView(appState.currentView);
-  }
+
+  const existing = appState.seatSmokes[payload.seat] || { smokeId: 'none', level: 100 };
+  if (payload.smokeId) existing.smokeId = payload.smokeId;
+  if (typeof payload.level === 'number') existing.level = payload.level;
+  appState.seatSmokes[payload.seat] = existing;
+
   if (payload.action === 'puff' && scene3d) {
     const rel = (payload.seat - viewerSeat + 4) % 4;
-    scene3d.animatePuff(rel);
+    scene3d.animatePuff(rel, existing.level);
+  } else if (scene3d && appState.currentView) {
+    syncScene3DFromView(appState.currentView);
   }
 }
 
@@ -478,36 +642,17 @@ function selectMyDrink(drinkId) {
 }
 
 function renderDrinkPickers() {
-  const buildOptions = (container, closePopover) => {
-    if (!container) return;
-    container.innerHTML = '';
-    for (const d of DRINKS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `drink-opt ${d.id === appState.myDrinkId ? 'active' : ''}`;
-      btn.innerHTML = `${renderDrinkGlassSVG(d.id, 100, 'icon')}<span>${d.name}</span>`;
-      btn.addEventListener('click', () => {
-        selectMyDrink(d.id);
-        if (closePopover) {
-          $('table-drink-popover').classList.add('hidden');
-  $('banter-popover').classList.add('hidden');
-  $('more-menu-popover').classList.add('hidden');
-  $('notebook-continue-bar').classList.add('hidden');
-  $('table-felt').classList.remove('notebook-focus-mode');
-  $('center-callout').classList.add('hidden');
-  $('fifth-guy-bubble').classList.add('hidden');
-  for (let rel = 0; rel < 4; rel++) {
-    $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
+  const container = $('menu-drink-picker');
+  if (!container) return;
+  container.innerHTML = '';
+  for (const d of DRINKS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `drink-opt ${d.id === appState.myDrinkId ? 'active' : ''}`;
+    btn.innerHTML = `${renderDrinkGlassSVG(d.id, 100, 'icon')}<span>${d.name}</span>`;
+    btn.addEventListener('click', () => selectMyDrink(d.id));
+    container.appendChild(btn);
   }
-          sound.pour();
-        }
-      });
-      container.appendChild(btn);
-    }
-  };
-
-  buildOptions($('menu-drink-picker'), false);
-  buildOptions($('table-drink-popover'), true);
 }
 
 function renderMyCup() {
@@ -519,7 +664,7 @@ function renderMyCup() {
   if (!visual || !caption) return;
 
   visual.innerHTML = renderDrinkGlassSVG(drink.id, state.level, 'lg');
-  caption.textContent = state.level > 0 ? drink.name : 'Налей ↻';
+  caption.textContent = state.level > 0 ? drink.name : 'Налей';
 }
 
 function renderOpponentCups() {
@@ -549,22 +694,34 @@ function applyDrunkVisuals() {
   const trick = $('trick-slots');
   const canvas3d = $('scene3d-canvas');
   const chipsBtn = $('btn-eat-chips');
+  const chipsCallout = $('chips-callout-text');
   if (!hand || !trick || !chipsBtn) return;
 
+  const dizzy = Math.max(appState.drunkLevel, appState.highLevel);
+  const isHighDominant = appState.highLevel > appState.drunkLevel && appState.highLevel >= 35;
+
+  // Tuned blur so you can still read & play your cards while dizzy (eating is strictly optional!)
   let blurPx = 0;
-  if (appState.drunkLevel >= 85) blurPx = 4.6;
-  else if (appState.drunkLevel >= 60) blurPx = 3.1;
-  else if (appState.drunkLevel >= 35) blurPx = 1.8;
+  if (dizzy >= 85) blurPx = 2.9;
+  else if (dizzy >= 60) blurPx = 2.1;
+  else if (dizzy >= 35) blurPx = 1.4;
 
   hand.style.setProperty('--card-blur', `${blurPx}px`);
   trick.style.setProperty('--card-blur', `${(blurPx * 0.75).toFixed(2)}px`);
   if (canvas3d) {
     canvas3d.style.setProperty('--card-blur', `${(blurPx * 0.65).toFixed(2)}px`);
+    canvas3d.classList.toggle('high-haze', isHighDominant);
   }
-  hand.classList.toggle('drunk-sway', appState.drunkLevel >= 55);
+  hand.classList.toggle('drunk-sway', dizzy >= 45);
 
-  // Highlighted Chips button appears as soon as fast drinking blurs the cards!
-  chipsBtn.classList.toggle('hidden', appState.drunkLevel < 35);
+  if (chipsCallout) {
+    chipsCallout.textContent = isHighDominant
+      ? 'бая огладня, хапни малко'
+      : 'май не ти е добре, хапни малко';
+  }
+
+  // Optional Chips button floats cleanly above the cards — never blocks playing!
+  chipsBtn.classList.toggle('hidden', dizzy < 35);
 }
 
 function triggerDrunkDialogue(drunkAbsSeat) {
@@ -643,7 +800,10 @@ function eatChipsToSoberUp() {
   sound.crunch();
   appState.drunkLevel = 0;
   appState.drunkDialogueFired = false;
+  appState.highLevel = 0;
+  appState.highDialogueFired = false;
   appState.recentSipTimes = [];
+  appState.recentPuffTimes = [];
   applyDrunkVisuals();
   showToast('Хруп-хруп! Вече си свеж и виждаш ясно!');
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
@@ -794,18 +954,33 @@ function showBanterBubble(absSeat, text, kind = 'praise') {
     clearTimeout(appState.banterTimers[rel]);
   }
   const styleClass = kind === 'roast' ? 'roast' : kind === 'shout' ? 'shout' : 'praise';
+  const selfClass = rel === 0 ? ' banter-bubble-self' : '';
   el.textContent = text;
-  el.className = `banter-bubble ${styleClass}`;
+  el.className = `banter-bubble${selfClass} ${styleClass}`;
   void el.offsetWidth;
 
   appState.banterTimers[rel] = setTimeout(() => {
     el.classList.add('hidden');
     appState.banterTimers[rel] = null;
-  }, 3400);
+  }, 3600);
 }
 
 function handleIncomingBanter(payload) {
   if (!payload || typeof payload.seat !== 'number' || !payload.text) return;
+  const viewerSeat = getMyAbsSeat();
+  if (
+    !payload._localEcho &&
+    appState.mode === 'online_guest' &&
+    payload.seat === viewerSeat &&
+    appState.lastLocalBanterText === payload.text &&
+    Date.now() - appState.lastLocalBanterTs < 2500
+  ) {
+    return;
+  }
+  if (payload._localEcho) {
+    appState.lastLocalBanterText = payload.text;
+    appState.lastLocalBanterTs = Date.now();
+  }
   const kind = payload.kind || 'praise';
   if (kind === 'roast') sound.roast();
   else sound.praise();
@@ -887,7 +1062,10 @@ function renderBanterMenu() {
       const isRoast = cat.id === 'opponent' || line.includes('К\'во') || line.includes('Спиш');
       btn.className = `banter-opt ${cat.id === 'shout' ? 'shout' : isRoast ? 'roast' : 'praise'}`;
       btn.textContent = line;
-      btn.addEventListener('click', () => triggerTableComment(line, cat.id));
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        triggerTableComment(line, cat.id);
+      });
       list.appendChild(btn);
     }
     box.appendChild(list);
@@ -1784,23 +1962,15 @@ function initUI() {
   });
   $('btn-throw-slipper').addEventListener('click', throwSlipperNow);
 
-  // Drink cup, smoke puff, drink switcher, and chips sober-up wiring
+  // Drink cup, smoke puff, and optional chips sober-up wiring (drink choice is locked during gameplay)
   $('btn-drink-cup').addEventListener('click', takeMySip);
   $('btn-puff-smoke').addEventListener('click', takeMyPuff);
   $('btn-eat-chips').addEventListener('click', eatChipsToSoberUp);
-  $('btn-change-drink').addEventListener('click', (e) => {
-    e.stopPropagation();
-    $('table-drink-popover').classList.toggle('hidden');
-  });
   $('btn-more-menu').addEventListener('click', (e) => {
     e.stopPropagation();
     $('more-menu-popover').classList.toggle('hidden');
   });
   document.addEventListener('click', (e) => {
-    const pop = $('table-drink-popover');
-    if (pop && !pop.classList.contains('hidden') && !pop.contains(e.target) && e.target.id !== 'btn-change-drink') {
-      pop.classList.add('hidden');
-    }
     const bPop = $('banter-popover');
     if (bPop && !bPop.classList.contains('hidden') && !bPop.contains(e.target) && !e.target.closest('#btn-banter')) {
       bPop.classList.add('hidden');
@@ -1811,13 +1981,21 @@ function initUI() {
     }
   });
 
-  // Gentle natural sobering over time when not sipping fast
+  // Gentle natural sobering over time (slow enough to enjoy playing dizzy if you skip chips!)
   setInterval(() => {
+    let changed = false;
     if (appState.drunkLevel > 0) {
-      appState.drunkLevel = Math.max(0, appState.drunkLevel - 3);
-      applyDrunkVisuals();
+      appState.drunkLevel = Math.max(0, appState.drunkLevel - 1.5);
+      if (appState.drunkLevel < 20) appState.drunkDialogueFired = false;
+      changed = true;
     }
-  }, 2000);
+    if (appState.highLevel > 0) {
+      appState.highLevel = Math.max(0, appState.highLevel - 1.5);
+      if (appState.highLevel < 20) appState.highDialogueFired = false;
+      changed = true;
+    }
+    if (changed) applyDrunkVisuals();
+  }, 3000);
 
   // Mode tabs
   document.querySelectorAll('.tab-btn[data-tab]').forEach((btn) => {
@@ -2020,10 +2198,14 @@ function exitToMenu() {
   appState.currentView = null;
   appState.drunkLevel = 0;
   appState.drunkDialogueFired = false;
+  appState.highLevel = 0;
+  appState.highDialogueFired = false;
   appState.recentSipTimes = [];
+  appState.recentPuffTimes = [];
+  appState.smokeStartedAt = 0;
+  appState.fastSmokeCommentFired = false;
   if (scene3d) scene3d.resetCamera();
   applyDrunkVisuals();
-  $('table-drink-popover').classList.add('hidden');
   $('banter-popover').classList.add('hidden');
   $('more-menu-popover').classList.add('hidden');
   $('notebook-continue-bar').classList.add('hidden');

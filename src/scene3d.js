@@ -894,55 +894,83 @@ function build3DSmokeProp(smokeId) {
   tray.position.y = 0.009;
   grp.add(tray);
 
-  const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-  let stick;
+  const emberMat = new THREE.MeshStandardMaterial({
+    color: 0xf97316,
+    emissive: 0xff4500,
+    emissiveIntensity: 1.1,
+    roughness: 0.6,
+  });
+  const stick = new THREE.Group();
+  let tip;
   if (smokeId === 'cigar') {
-    stick = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.CylinderGeometry(0.011, 0.011, 0.13, 12),
       new THREE.MeshStandardMaterial({ color: 0x6b3416, roughness: 0.8 })
     );
+    body.position.y = 0.065;
     const band = new THREE.Mesh(
       new THREE.CylinderGeometry(0.0116, 0.0116, 0.018, 12),
       new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.5, roughness: 0.3 })
     );
-    band.position.y = -0.02;
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.011, 0.014, 10), emberMat);
-    tip.position.y = 0.07;
+    band.position.y = 0.042;
+    tip = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.011, 0.014, 10), emberMat);
+    tip.position.y = 0.135;
     stick.add(body, band, tip);
   } else if (smokeId === 'joint') {
-    stick = new THREE.Group();
     const body = new THREE.Mesh(
       new THREE.CylinderGeometry(0.0095, 0.0055, 0.115, 10),
       new THREE.MeshStandardMaterial({ color: 0xf4efe0, roughness: 0.85 })
     );
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.012, 10), emberMat);
-    tip.position.y = 0.062;
+    body.position.y = 0.058;
+    tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0095, 0.012, 10), emberMat);
+    tip.position.y = 0.12;
     stick.add(body, tip);
   } else {
     // Cigarette
-    stick = new THREE.Group();
     const filter = new THREE.Mesh(
       new THREE.CylinderGeometry(0.0055, 0.0055, 0.032, 10),
       new THREE.MeshStandardMaterial({ color: 0xd98b3a, roughness: 0.75 })
     );
-    filter.position.y = -0.04;
+    filter.position.y = 0.016;
     const paper = new THREE.Mesh(
       new THREE.CylinderGeometry(0.0055, 0.0055, 0.076, 10),
       new THREE.MeshStandardMaterial({ color: 0xfafaf9, roughness: 0.85 })
     );
-    paper.position.y = 0.014;
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0055, 0.009, 10), emberMat);
-    tip.position.y = 0.055;
+    paper.position.y = 0.07;
+    tip = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0055, 0.009, 10), emberMat);
+    tip.position.y = 0.111;
     stick.add(filter, paper, tip);
   }
 
-  stick.rotation.z = Math.PI / 2 - 0.18;
-  stick.rotation.y = 0.4;
-  stick.position.set(0.01, 0.025, 0);
+  const stickRestPos = new THREE.Vector3(-0.045, 0.02, 0.018);
+  const stickRestRot = new THREE.Euler(0, 0.4, -Math.PI / 2 + 0.18);
+  stick.position.copy(stickRestPos);
+  stick.rotation.copy(stickRestRot);
   grp.add(stick);
-  grp.userData = { smokeId, emberMat };
+  grp.userData = {
+    smokeId,
+    level: 100,
+    stick,
+    tip,
+    emberMat,
+    stickRestPos,
+    stickRestRot,
+  };
   return grp;
+}
+
+function update3DSmokeLevel(prop, level) {
+  if (!prop?.userData?.stick) return;
+  const pct = Math.max(0, Math.min(100, Number(level) || 0));
+  prop.userData.level = pct;
+  const scaleY = 0.28 + 0.72 * (pct / 100);
+  prop.userData.stick.scale.set(1, scaleY, 1);
+  if (prop.userData.tip) {
+    prop.userData.tip.visible = pct > 0;
+  }
+  if (prop.userData.emberMat) {
+    prop.userData.emberMat.emissiveIntensity = pct > 0 ? 1.1 : 0;
+  }
 }
 
 /* ==================== 3D SLIPPER (ЧЕХЪЛ) BUILDER ==================== */
@@ -1026,6 +1054,14 @@ export class BeloteScene3D {
 
     this.pointerOffset = { x: 0, y: 0 };
     this.cameraMode = 'play'; // 'play' | 'notebook' | 'highfive'
+    this.camYaw = 0; // Horizontal look-around angle in radians (-left / +right)
+    this.camYawTarget = 0;
+    this.isDraggingCam = false;
+    this.dragPointerId = null;
+    this.dragLastX = 0;
+    this.dragDistance = 0;
+    this.lastDragDistance = 0;
+    this.lastTapTime = 0;
 
     this.cardBackTex = makeCardBackTexture();
     this.notebook = new ScoreNotebookCanvas();
@@ -1072,7 +1108,49 @@ export class BeloteScene3D {
     this.buildFirstPersonArm();
 
     this.handleResize = this.resize.bind(this);
+    this.handlePointerDown = (e) => {
+      if (this.cameraMode !== 'play') return;
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      this.isDraggingCam = true;
+      this.dragPointerId = e.pointerId;
+      this.dragLastX = e.clientX;
+      this.dragDistance = 0;
+      try {
+        this.canvas.setPointerCapture(e.pointerId);
+      } catch {}
+    };
+    this.handlePointerUp = (e) => {
+      if (!this.isDraggingCam || (this.dragPointerId !== null && e.pointerId !== this.dragPointerId)) return;
+      this.lastDragDistance = this.dragDistance;
+      this.isDraggingCam = false;
+      this.dragPointerId = null;
+      try {
+        this.canvas.releasePointerCapture(e.pointerId);
+      } catch {}
+
+      // Double-tap on canvas smoothly recenters camera if rotated
+      if (this.lastDragDistance <= 8 && this.cameraMode === 'play') {
+        const now = performance.now();
+        if (now - this.lastTapTime < 340 && Math.abs(this.camYawTarget) > 0.05) {
+          this.camYawTarget = 0;
+          this.lastTapTime = 0;
+        } else {
+          this.lastTapTime = now;
+        }
+      }
+    };
     this.handlePointerMove = (e) => {
+      if (this.isDraggingCam && (this.dragPointerId === null || e.pointerId === this.dragPointerId)) {
+        const dx = e.clientX - this.dragLastX;
+        this.dragLastX = e.clientX;
+        this.dragDistance += Math.abs(dx);
+        const w = Math.max(320, this.canvas.clientWidth || window.innerWidth);
+        const sensitivity = 1.4 / w;
+        this.camYawTarget = Math.max(-0.46, Math.min(0.46, this.camYawTarget - dx * sensitivity));
+        return;
+      }
+
+      if (e.pointerType !== 'mouse') return;
       const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 2;
       const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 2;
       this.pointerOffset.x = nx;
@@ -1090,10 +1168,14 @@ export class BeloteScene3D {
           : [];
         if (fgHits.length > 0) this.canvas.style.cursor = 'crosshair';
         else if (nbHits.length > 0) this.canvas.style.cursor = 'pointer';
-        else this.canvas.style.cursor = 'default';
+        else this.canvas.style.cursor = 'grab';
       }
     };
     this.handleCanvasClick = (e) => {
+      if (this.lastDragDistance > 8) {
+        this.lastDragDistance = 0;
+        return;
+      }
       const rect = this.canvas.getBoundingClientRect();
       this.ndc.x = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
       this.ndc.y = -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
@@ -1116,6 +1198,9 @@ export class BeloteScene3D {
     };
     window.addEventListener('resize', this.handleResize);
     window.addEventListener('pointermove', this.handlePointerMove, { passive: true });
+    this.canvas.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     this.canvas.addEventListener('click', this.handleCanvasClick);
 
     this.resize();
@@ -1558,51 +1643,132 @@ export class BeloteScene3D {
 
   syncSmokes(smokesByRel) {
     for (let rel = 0; rel < 4; rel++) {
-      const smokeId = smokesByRel[rel] || 'none';
+      const entry = smokesByRel[rel];
+      const smokeId = typeof entry === 'string' ? entry : entry?.smokeId || 'none';
+      const level = typeof entry === 'object' && typeof entry?.level === 'number' ? entry.level : 100;
       const existing = this.smokes[rel];
-      if (existing && existing.userData.smokeId === smokeId) continue;
-      if (existing) {
-        this.scene.remove(existing);
-        this.smokes[rel] = null;
-      }
-      if (smokeId !== 'none') {
-        const prop = build3DSmokeProp(smokeId);
-        if (prop) {
-          prop.position.copy(this.smokeHomePositions[rel]);
-          this.smokes[rel] = prop;
-          this.scene.add(prop);
+      if (!existing || existing.userData.smokeId !== smokeId) {
+        if (existing) {
+          this.scene.remove(existing);
+          this.smokes[rel] = null;
         }
+        if (smokeId !== 'none') {
+          const prop = build3DSmokeProp(smokeId);
+          if (prop) {
+            prop.position.copy(this.smokeHomePositions[rel]);
+            this.smokes[rel] = prop;
+            this.scene.add(prop);
+          }
+        }
+      }
+      if (this.smokes[rel]) {
+        update3DSmokeLevel(this.smokes[rel], level);
       }
     }
   }
 
-  animatePuff(rel) {
-    const origin =
-      rel === 0
-        ? new THREE.Vector3(0.24, 1.38, 1.35)
-        : this.smokeHomePositions[rel].clone().add(new THREE.Vector3(0, 0.36, 0));
-    const geo = new THREE.SphereGeometry(0.045, 10, 10);
-    for (let i = 0; i < 8; i++) {
+  spawnSmokeCloud(origin, smokeId = 'cigarette') {
+    const count = smokeId === 'cigar' ? 16 : smokeId === 'joint' ? 15 : 12;
+    const tint = smokeId === 'joint' ? 0xdcfce7 : smokeId === 'cigar' ? 0xe7e5e4 : 0xe2e8f0;
+    const geo = new THREE.SphereGeometry(smokeId === 'cigar' ? 0.058 : 0.048, 10, 10);
+    for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xe2e8f0,
+        color: tint,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.46,
         depthWrite: false,
       });
       const puff = new THREE.Mesh(geo, mat);
       puff.position.copy(origin).add(
-        new THREE.Vector3((Math.random() - 0.5) * 0.08, i * 0.025, (Math.random() - 0.5) * 0.08)
+        new THREE.Vector3((Math.random() - 0.5) * 0.1, i * 0.022, (Math.random() - 0.5) * 0.1)
       );
       this.scene.add(puff);
       this.smokeWisps.push({
         mesh: puff,
-        vx: (Math.random() - 0.5) * 0.14,
-        vy: 0.28 + Math.random() * 0.18,
-        vz: (Math.random() - 0.5) * 0.12,
-        life: -i * 0.06,
-        maxLife: 1.4,
+        vx: (Math.random() - 0.5) * 0.22,
+        vy: 0.28 + Math.random() * 0.2,
+        vz: (Math.random() - 0.5) * 0.18 - 0.08,
+        life: -i * 0.045,
+        maxLife: 1.75,
       });
     }
+  }
+
+  animatePuff(rel, newLevel = null) {
+    const prop = this.smokes[rel];
+    const smokeId = prop?.userData?.smokeId || 'cigarette';
+    const homeWorld = this.smokeHomePositions[rel] || this.smokeHomePositions[0];
+
+    const exhaleOrigin =
+      rel === 0
+        ? new THREE.Vector3(0.16, 1.48, 1.38)
+        : {
+            1: new THREE.Vector3(1.18, 1.18, -0.05),
+            2: new THREE.Vector3(0, 1.18, -0.82),
+            3: new THREE.Vector3(-1.18, 1.18, 0.02),
+          }[rel] || homeWorld.clone().add(new THREE.Vector3(0, 0.42, 0));
+
+    if (!prop?.userData?.stick) {
+      this.spawnSmokeCloud(exhaleOrigin, smokeId);
+      return;
+    }
+
+    const { stick, emberMat, stickRestPos, stickRestRot } = prop.userData;
+    const localMouth = exhaleOrigin.clone().sub(prop.position);
+    const char = this.characters[rel];
+    let exhaled = false;
+
+    this.activeAnimations.push({
+      elapsed: 0,
+      duration: 1.25,
+      update: (t) => {
+        if (t < 0.3) {
+          // Lift cigarette/cigar/joint from ashtray to mouth
+          const p = t / 0.3;
+          const ease = 1 - Math.pow(1 - p, 2);
+          stick.position.lerpVectors(stickRestPos, localMouth, ease);
+          stick.rotation.z = stickRestRot.z + ease * 0.75;
+          if (char) char.userData.rightArm.rotation.x = -ease * 0.92;
+        } else if (t < 0.62) {
+          // Take a glowing drag!
+          const dragP = (t - 0.3) / 0.32;
+          stick.position.copy(localMouth);
+          if (emberMat) {
+            emberMat.emissiveIntensity = 1.1 + Math.sin(dragP * Math.PI) * 3.4;
+          }
+          if (char) char.userData.headGroup.rotation.x = -Math.sin(dragP * Math.PI) * 0.14;
+        } else {
+          // Exhale smoke cloud & place shortened stick back in ashtray
+          if (!exhaled) {
+            exhaled = true;
+            this.spawnSmokeCloud(exhaleOrigin, smokeId);
+            if (typeof newLevel === 'number') {
+              update3DSmokeLevel(prop, newLevel);
+            }
+          }
+          const p = (t - 0.62) / 0.38;
+          const ease = p * p;
+          stick.position.lerpVectors(localMouth, stickRestPos, ease);
+          stick.rotation.z = stickRestRot.z + (1 - ease) * 0.75;
+          if (emberMat) emberMat.emissiveIntensity = newLevel === 0 ? 0 : 1.1;
+          if (char) {
+            char.userData.rightArm.rotation.x = -(1 - ease) * 0.92;
+            char.userData.headGroup.rotation.x = 0;
+          }
+        }
+      },
+      done: () => {
+        stick.position.copy(stickRestPos);
+        stick.rotation.copy(stickRestRot);
+        if (typeof newLevel === 'number') {
+          update3DSmokeLevel(prop, newLevel);
+        }
+        if (char) {
+          char.userData.rightArm.rotation.x = 0;
+          char.userData.headGroup.rotation.x = 0;
+        }
+      },
+    });
   }
 
   updateNotebook(roundHistory, scores, myTeam, highlightLast = false, meta = null) {
@@ -2045,6 +2211,7 @@ export class BeloteScene3D {
 
   resetCamera() {
     this.cameraMode = 'play';
+    this.camYawTarget = 0;
     this.camTargetPos.copy(this.defaultCamPos);
     this.camTargetLook.copy(this.defaultCamLook);
   }
@@ -2203,14 +2370,30 @@ export class BeloteScene3D {
       }
     }
 
-    // Smooth camera glide + subtle parallax during normal play
+    // Smooth camera glide + horizontal look-around pan (touch/mouse drag left & right)
     const desiredPos = this.camTargetPos.clone();
+    const desiredLook = this.camTargetLook.clone();
     if (this.cameraMode === 'play') {
-      desiredPos.x += this.pointerOffset.x * 0.09;
+      this.camYaw += (this.camYawTarget - this.camYaw) * Math.min(1, dt * 9);
+      const yaw = this.camYaw;
+      if (Math.abs(yaw) > 0.0005) {
+        // Pan smoothly between Elena (left seat), Pesho (center), and Mimi + 5th guy (right seat)
+        const dx = desiredLook.x - desiredPos.x;
+        const dz = desiredLook.z - desiredPos.z;
+        const cosY = Math.cos(yaw);
+        const sinY = Math.sin(yaw);
+        desiredLook.x = desiredPos.x + dx * cosY - dz * sinY;
+        desiredLook.z = desiredPos.z + dx * sinY + dz * cosY;
+        desiredPos.x -= sinY * 0.25;
+      }
+      desiredPos.x += this.pointerOffset.x * 0.08;
       desiredPos.y -= this.pointerOffset.y * 0.04;
+    } else {
+      this.camYawTarget = 0;
+      this.camYaw += (0 - this.camYaw) * Math.min(1, dt * 8);
     }
-    this.camera.position.lerp(desiredPos, Math.min(1, dt * 4.5));
-    this.currentLook.lerp(this.camTargetLook, Math.min(1, dt * 5.2));
+    this.camera.position.lerp(desiredPos, Math.min(1, dt * 6.5));
+    this.currentLook.lerp(desiredLook, Math.min(1, dt * 7.5));
     this.camera.lookAt(this.currentLook);
 
     this.renderer.render(this.scene, this.camera);
@@ -2220,6 +2403,9 @@ export class BeloteScene3D {
     this.destroyed = true;
     window.removeEventListener('resize', this.handleResize);
     window.removeEventListener('pointermove', this.handlePointerMove);
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     this.canvas.removeEventListener('click', this.handleCanvasClick);
     this.renderer.dispose();
   }

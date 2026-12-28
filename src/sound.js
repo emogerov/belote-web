@@ -204,29 +204,57 @@ class SoundManager {
   }
 
   puff() {
-    // Soft subtle exhale puff
+    // Soft realistic drag + exhale puff
     const ctx = this.ensureCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const len = Math.floor(ctx.sampleRate * 0.22);
+    const len = Math.floor(ctx.sampleRate * 0.28);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) {
       const env = Math.sin((i / len) * Math.PI);
-      data[i] = (Math.random() * 2 - 1) * env * 0.28;
+      data[i] = (Math.random() * 2 - 1) * env * 0.3;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1100, now);
+    filter.frequency.exponentialRampToValueAtTime(520, now + 0.28);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  lighter() {
+    // Crisp metallic flint flick + brief flame whoosh when lighting a fresh smoke
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    this.playTone(1850, 0.03, 'square', 0.05, 0);
+    this.playTone(1320, 0.03, 'triangle', 0.05, 0.025);
+    const len = Math.floor(ctx.sampleRate * 0.14);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      data[i] = (Math.random() * 2 - 1) * (1 - i / len) * 0.35;
     }
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 900;
+    filter.frequency.value = 750;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    gain.gain.setValueAtTime(0.11, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
-    src.start(now);
+    src.start(now + 0.04);
   }
 }
 

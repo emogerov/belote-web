@@ -604,6 +604,14 @@ export class MultiplayerManager {
         kind,
       });
     } else if (this.role === 'guest') {
+      // Show immediately on sender's screen too (no waiting for MQTT round-trip on mobile!)
+      this.onBanter({
+        seat: this.mySeat,
+        name: this.myName,
+        text: clean,
+        kind,
+        _localEcho: true,
+      });
       this.publishJson(this.topicToHost(), {
         type: 'banter',
         from: this.clientId,
