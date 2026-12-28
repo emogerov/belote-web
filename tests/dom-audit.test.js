@@ -21,6 +21,7 @@ test('DOM Audit: all element IDs referenced in src/main.js exist in index.html',
     assert.ok(html.includes(`id="name-rel-${i}"`), `Missing name-rel-${i}`);
     assert.ok(html.includes(`id="meta-rel-${i}"`), `Missing meta-rel-${i}`);
     assert.ok(html.includes(`id="dealer-rel-${i}"`), `Missing dealer-rel-${i}`);
+    assert.ok(html.includes(`id="first-rel-${i}"`), `Missing first-rel-${i}`);
     assert.ok(html.includes(`id="bubble-rel-${i}"`), `Missing bubble-rel-${i}`);
     assert.ok(html.includes(`id="banter-bubble-rel-${i}"`), `Missing banter-bubble-rel-${i}`);
     assert.ok(html.includes(`id="trick-rel-${i}"`), `Missing trick-rel-${i}`);

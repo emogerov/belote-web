@@ -17,7 +17,7 @@ import {
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
 } from './constants.js';
-import { teamOf, partnerOf, isTrumpSuit } from './rules.js';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js';
 import { BeloteEngine } from './engine.js';
 import { MultiplayerManager } from './network.js';
 import { sound } from './sound.js';
@@ -1037,6 +1037,7 @@ function renderGameView(view) {
   }
 
   // 2) Render all 4 seats relative to viewerSeat (0=bottom, 1=right, 2=top, 3=left)
+  const firstHandSeat = nextSeat(view.dealer);
   for (let rel = 0; rel < 4; rel++) {
     const absSeat = (viewerSeat + rel) % 4;
     const seatInfo = view.seats[absSeat];
@@ -1044,6 +1045,7 @@ function renderGameView(view) {
     const nameEl = $(`name-rel-${rel}`);
     const metaEl = $(`meta-rel-${rel}`);
     const dealerEl = $(`dealer-rel-${rel}`);
+    const firstEl = $(`first-rel-${rel}`);
     const bubbleEl = $(`bubble-rel-${rel}`);
 
     nameEl.textContent = rel === 0 ? `${seatInfo.name} (Ти)` : seatInfo.name;
@@ -1057,6 +1059,7 @@ function renderGameView(view) {
     badge.classList.toggle('partner-team', teamOf(absSeat) === myTeam);
     badge.classList.toggle('opp-team', teamOf(absSeat) !== myTeam);
     dealerEl.classList.toggle('hidden', view.dealer !== absSeat);
+    firstEl.classList.toggle('hidden', firstHandSeat !== absSeat);
 
     const bubble = view.actionBubbles?.[absSeat];
     if (bubble) {
