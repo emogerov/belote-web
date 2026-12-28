@@ -1285,36 +1285,43 @@ input[type="text"]:focus {
 .mini-drink {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
   background: rgba(6, 22, 14, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 10px;
-  padding: 3px 6px;
+  padding: 2px 5px;
   transition: transform 0.25s ease;
 }
 .mini-drink.sipping {
   transform: rotate(-28deg) translateY(-3px);
 }
-.mini-cup-glass {
-  position: relative;
-  width: 14px;
-  height: 20px;
-  border: 1.5px solid rgba(255, 255, 255, 0.65);
-  border-top: 1px solid rgba(255, 255, 255, 0.35);
-  border-radius: 2px 2px 4px 4px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.08);
+
+.drink-svg {
+  display: block;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.4));
 }
-.mini-cup-liquid {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  transition: height 0.28s ease;
+.drink-svg-lg {
+  width: 48px;
+  height: 58px;
 }
-.mini-drink-icon {
-  font-size: 0.76rem;
-  line-height: 1;
+.drink-svg-sm {
+  width: 22px;
+  height: 26px;
+}
+.drink-svg-icon {
+  width: 20px;
+  height: 24px;
+  flex-shrink: 0;
+}
+.chips-icon-slot {
+  display: inline-flex;
+  align-items: center;
+}
+.chips-svg {
+  width: 32px;
+  height: 25px;
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
 }
 
 .drink-dock {
@@ -1377,39 +1384,15 @@ input[type="text"]:focus {
   transform: scale(0.95);
 }
 
-.cup-glass {
-  position: relative;
-  width: 34px;
-  height: 46px;
-  border: 2.5px solid rgba(255, 255, 255, 0.8);
-  border-top: 1.5px solid rgba(255, 255, 255, 0.42);
-  border-radius: 3px 3px 9px 9px;
-  overflow: hidden;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
-  box-shadow: inset 2px 0 4px rgba(255, 255, 255, 0.2);
+.cup-visual {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transform-origin: bottom center;
   transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
 }
-.cup-glass.sipping {
-  transform: rotate(-34deg) translate(-3px, -5px);
-}
-.cup-liquid {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  height: 100%;
-  background: #f59e0b;
-  transition: height 0.3s ease, background-color 0.25s ease;
-}
-.cup-foam {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 6px;
-  background: #fffbeb;
-  border-radius: 4px 4px 0 0;
-  transition: bottom 0.3s ease, opacity 0.25s ease;
+.cup-visual.sipping {
+  transform: rotate(-32deg) translate(-3px, -5px);
 }
 .cup-caption {
   font-size: 0.74rem;
@@ -1562,11 +1545,11 @@ input[type="text"]:focus {
     gap: 6px;
   }
   .drink-cup-btn {
-    padding: 6px 8px 5px;
+    padding: 5px 8px 4px;
   }
-  .cup-glass {
-    width: 26px;
-    height: 36px;
+  .drink-svg-lg {
+    width: 36px;
+    height: 44px;
   }
   .chips-callout {
     font-size: 0.68rem;

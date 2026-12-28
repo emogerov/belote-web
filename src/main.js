@@ -12,6 +12,7 @@ import { teamOf, isTrumpSuit } from './rules.js';
 import { BeloteEngine } from './engine.js';
 import { MultiplayerManager } from './network.js';
 import { sound } from './sound.js';
+import { renderDrinkGlassSVG, renderChipsSVG } from './drinks-svg.js';
 import {
   loadMatchRecords,
   recordMatch,
@@ -38,9 +39,9 @@ const appState = {
   myDrinkId: 'beer',
   seatDrinks: [
     { drinkId: 'beer', level: 100 },
-    { drinkId: 'rakia', level: 100 },
     { drinkId: 'wine', level: 100 },
     { drinkId: 'whiskey', level: 100 },
+    { drinkId: 'cocktail', level: 100 },
   ],
   recentSipTimes: [],
   drunkLevel: 0,
@@ -241,7 +242,7 @@ function renderDrinkPickers() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `drink-opt ${d.id === appState.myDrinkId ? 'active' : ''}`;
-      btn.textContent = `${d.icon} ${d.name}`;
+      btn.innerHTML = `${renderDrinkGlassSVG(d.id, 100, 'icon')}<span>${d.name}</span>`;
       btn.addEventListener('click', () => {
         selectMyDrink(d.id);
         if (closePopover) {
@@ -261,23 +262,12 @@ function renderMyCup() {
   const mySeat = getMyAbsSeat();
   const state = appState.seatDrinks[mySeat] || { drinkId: appState.myDrinkId, level: 100 };
   const drink = getDrinkById(state.drinkId);
-  const liquid = $('my-cup-liquid');
-  const foam = $('my-cup-foam');
+  const visual = $('my-cup-visual');
   const caption = $('my-cup-caption');
-  if (!liquid || !foam || !caption) return;
+  if (!visual || !caption) return;
 
-  liquid.style.height = `${state.level}%`;
-  liquid.style.backgroundColor = drink.color;
-
-  if (drink.foam && state.level > 0) {
-    foam.style.opacity = '1';
-    foam.style.backgroundColor = drink.foam;
-    foam.style.bottom = `${Math.max(0, state.level - 6)}%`;
-  } else {
-    foam.style.opacity = '0';
-  }
-
-  caption.textContent = state.level > 0 ? `${drink.icon} ${drink.name}` : 'Налей ↻';
+  visual.innerHTML = renderDrinkGlassSVG(drink.id, state.level, 'lg');
+  caption.textContent = state.level > 0 ? drink.name : 'Налей ↻';
 }
 
 function renderOpponentCups() {
@@ -288,19 +278,14 @@ function renderOpponentCups() {
     if (!el) continue;
     const st = appState.seatDrinks[absSeat] || { drinkId: 'beer', level: 100 };
     const drink = getDrinkById(st.drinkId);
-    el.title = `${drink.name}`;
-    el.innerHTML = `
-      <span class="mini-cup-glass">
-        <span class="mini-cup-liquid" style="height:${st.level}%;background:${drink.color};"></span>
-      </span>
-      <span class="mini-drink-icon">${drink.icon}</span>
-    `;
+    el.title = drink.name;
+    el.innerHTML = renderDrinkGlassSVG(drink.id, st.level, 'sm');
   }
 }
 
 function animateCupSip(rel) {
   if (rel === 0) {
-    const glass = $('my-cup-glass');
+    const glass = $('my-cup-visual');
     if (!glass) return;
     glass.classList.remove('sipping');
     void glass.offsetWidth;
@@ -346,7 +331,7 @@ function takeMySip() {
     appState.seatDrinks[mySeat] = st;
     sound.pour();
     renderMyCup();
-    showToast(`${drink.icon} Наля си нова чаша ${drink.name.toLowerCase()}!`);
+    showToast(`Наля си нова чаша ${drink.name.toLowerCase()}!`);
     if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
       net.sendDrinkEvent({ action: 'refill', drinkId: st.drinkId, level: 100 });
     }
@@ -1177,6 +1162,7 @@ function initUI() {
   } catch {}
 
   renderDrinkPickers();
+  $('chips-icon-slot').innerHTML = renderChipsSVG();
   refreshResumeButton();
 
   // Drink cup, drink switcher, and chips sober-up wiring
