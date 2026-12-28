@@ -368,7 +368,7 @@ function renderGameView(view) {
     const bubbleEl = $(`bubble-rel-${rel}`);
 
     nameEl.textContent = rel === 0 ? `${seatInfo.name} (Ти)` : seatInfo.name;
-    metaEl.textContent = seatInfo.isBot ? '🤖' : rel === 2 ? 'Партньор' : '';
+    metaEl.textContent = rel === 2 ? 'Партньор' : '';
 
     badge.classList.toggle(
       'active-turn',
@@ -634,8 +634,8 @@ function renderLobby() {
     if (s.isBot) el.classList.add('is-bot');
     if (seat === appState.myLobbySeat) el.classList.add('is-me');
 
-    const icon = s.isBot ? '🤖' : s.isHost ? '👑' : '🧑';
-    const roleTag = s.isBot ? 'Бот (кликни да седнеш)' : seat === appState.myLobbySeat ? 'Ти' : 'Играч';
+    const icon = s.isBot ? '○' : s.isHost ? '👑' : '🧑';
+    const roleTag = s.isBot ? 'Свободно (кликни)' : seat === appState.myLobbySeat ? 'Ти' : 'Играч';
     el.innerHTML = `
       <span>${icon} <strong>${s.name}</strong> <small>(${SEAT_NAMES_BG[seat]})</small></span>
       <small>${roleTag}</small>
@@ -776,7 +776,7 @@ function renderLeaderboard() {
   if (rows.length === 0) {
     const emptyMsg =
       mode === 'solo'
-        ? 'Още нямаш завършени мачове срещу ботове. Изиграй един мач до 151 и резултатът ще се запази тук!'
+        ? 'Още нямаш завършени соло мачове. Изиграй един мач до 151 и резултатът ще се запази тук!'
         : 'Още няма завършени онлайн мачове. Създай стая, покани приятели и след края на мача класацията ще се синхронизира автоматично за всички!';
     body.innerHTML = `<div class="lb-empty">${emptyMsg}</div>`;
     return;
@@ -823,7 +823,7 @@ function renderLeaderboard() {
       const t1Names = humans
         .filter((p) => p.team === 1)
         .map((p) => p.name)
-        .join(' & ') || 'Ботове';
+        .join(' & ') || 'Отбор 2';
       const label =
         mode === 'solo'
           ? m.winnerTeam === 0
@@ -842,7 +842,7 @@ function renderLeaderboard() {
   const syncNote =
     mode === 'online'
       ? 'Онлайн резултатите се пазят локално и се синхронизират автоматично между приятелите в стаята.'
-      : 'Личните резултати срещу ботове се пазят автоматично в браузъра ти.';
+      : 'Соло резултатите се пазят автоматично в браузъра ти.';
 
   body.innerHTML = `
     ${summaryCardsHtml}
@@ -870,7 +870,7 @@ function renderLeaderboard() {
   const clearBtn = body.querySelector('#btn-clear-lb');
   if (clearBtn) {
     clearBtn.addEventListener('click', () => {
-      const label = mode === 'solo' ? 'личната статистика срещу ботове' : 'онлайн класацията';
+      const label = mode === 'solo' ? 'соло статистиката' : 'онлайн класацията';
       if (confirm(`Сигурен ли си, че искаш да изчистиш ${label}?`)) {
         clearMatchRecords(mode);
         renderLeaderboard();

@@ -75,7 +75,7 @@ export class MultiplayerManager {
   createRoom(playerName, options = {}) {
     return new Promise((resolve, reject) => {
       if (!this.isPeerAvailable()) {
-        const msg = 'PeerJS не е зареден (провери интернет връзката). Можеш да играеш с ботове офлайн!';
+        const msg = 'PeerJS не е зареден (провери интернет връзката). Можеш да играеш офлайн!';
         this.onError(msg);
         reject(new Error(msg));
         return;
@@ -116,7 +116,7 @@ export class MultiplayerManager {
       const timeout = setTimeout(() => {
         if (!peer.open) {
           this.destroy();
-          const msg = 'Неуспешно свързване със signaling сървъра. Опитай пак или играй с ботове.';
+          const msg = 'Неуспешно свързване със сървъра. Опитай пак или играй офлайн.';
           this.onError(msg);
           reject(new Error(msg));
         }
@@ -161,7 +161,7 @@ export class MultiplayerManager {
       const seatObj = this.lobby.seats.find((s) => s.peerId === conn.peer);
       if (seatObj) {
         const leftName = seatObj.name;
-        const botName = `${DEFAULT_BOT_NAMES[seatObj.seat]} (Бот)`;
+        const botName = DEFAULT_BOT_NAMES[seatObj.seat];
         seatObj.isBot = true;
         seatObj.peerId = null;
         seatObj.name = DEFAULT_BOT_NAMES[seatObj.seat];
