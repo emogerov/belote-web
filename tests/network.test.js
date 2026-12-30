@@ -259,3 +259,101 @@ test('Multiplayer (MQTT): Direct human-to-human seat swap in a full 4/4 room', a
   p0.destroy();
   delete globalThis.window;
 });
+
+test('Multiplayer (MQTT): Spectator mode (5th player in 4/4 room, mid-game spectator join with zero card leaks, seat <-> spectator switch)', async () => {
+  const { BeloteEngine } = await import('../src/engine.js');
+  globalThis.window = {
+    mqtt: createMockMqtt(),
+    location: { href: 'https://emogerov.github.io/belote-web/' },
+  };
+
+  let spec5View = null;
+  let spec6View = null;
+  let hostReceivedBanter = null;
+
+  const p0 = new MultiplayerManager({
+    onBanter: (b) => {
+      hostReceivedBanter = b;
+    },
+  });
+  const p1 = new MultiplayerManager({});
+  const p2 = new MultiplayerManager({});
+  const p3 = new MultiplayerManager({});
+  const spec5 = new MultiplayerManager({
+    onGameView: (v) => {
+      spec5View = v;
+    },
+  });
+  const spec6 = new MultiplayerManager({
+    onGameView: (v) => {
+      spec6View = v;
+    },
+  });
+
+  const { roomCode } = await p0.createRoom('Ани');
+  await p1.joinRoom(roomCode, 'Боби');
+  await p2.joinRoom(roomCode, 'Вики');
+  await p3.joinRoom(roomCode, 'Гошо');
+
+  // 1) 5th person joins full 4/4 room -> automatically becomes Spectator!
+  const j5 = await spec5.joinRoom(roomCode, 'Пепи-Зрител');
+  assert.equal(j5.seat, -1);
+  assert.equal(j5.isSpectator, true);
+  assert.equal(p0.lobby.spectators.length, 1);
+  assert.equal(p0.lobby.spectators[0].name, 'Пепи-Зрител');
+
+  // 2) Seated player (Гошо, seat 3) steps to Spectators, and Пепи-Зрител takes seat 3!
+  p3.becomeSpectator();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(p0.lobby.seats[3].isBot, true);
+  assert.equal(p3.mySeat, -1);
+  assert.equal(p0.lobby.spectators.length, 2);
+
+  spec5.switchSeat(-1, 3);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(spec5.mySeat, 3);
+  assert.equal(p0.lobby.seats[3].name, 'Пепи-Зрител');
+  assert.equal(p0.lobby.spectators.length, 1); // Only Гошо is spectating now
+
+  // Swap back so Пепи-Зрител is spectating for the live match test
+  spec5.becomeSpectator();
+  await new Promise((r) => setTimeout(r, 30));
+  p3.switchSeat(-1, 3);
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 3) Start match -> Spectator receives sanitized view with ZERO private hand cards!
+  const eng = new BeloteEngine({ fastMode: true });
+  p0.lobby.started = true;
+  eng.startMatch({ seats: p0.lobby.seats });
+  p0.broadcastGameState(eng);
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.ok(spec5View, 'Spectator 5 should receive live game view');
+  assert.equal(spec5View.isSpectator, true);
+  assert.deepEqual(spec5View.myHand, [], 'Spectator must NEVER see private hand cards');
+  assert.deepEqual(spec5View.legalBids, []);
+
+  // 4) 6th friend joins MID-GAME -> automatically joins live as Spectator!
+  const j6 = await spec6.joinRoom(roomCode, 'Митко-Късен');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(j6.seat, -1);
+  assert.equal(j6.isSpectator, true);
+  assert.ok(spec6View, 'Late-joining spectator should immediately receive live game view');
+  assert.equal(spec6View.isSpectator, true);
+  assert.deepEqual(spec6View.myHand, []);
+
+  // 5) Spectator can send table banter (visible to everyone!)
+  spec6.sendBanter('Удрииии!', 'shout');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(hostReceivedBanter?.isSpectator, true);
+  assert.equal(hostReceivedBanter?.name, 'Митко-Късен');
+  assert.equal(hostReceivedBanter?.text, 'Удрииии!');
+
+  spec6.destroy();
+  spec5.destroy();
+  p3.destroy();
+  p2.destroy();
+  p1.destroy();
+  p0.destroy();
+  delete globalThis.window;
+});

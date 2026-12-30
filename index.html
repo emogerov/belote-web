@@ -12,7 +12,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="Белот" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <link rel="stylesheet" href="./styles.css?v=8" />
+  <link rel="stylesheet" href="./styles.css?v=9" />
   <script type="importmap">
     {
       "imports": {
@@ -22,7 +22,7 @@
   </script>
   <!-- MQTT over WSS for reliable mobile + desktop online rooms on GitHub Pages -->
   <script defer src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
-  <script type="module" src="./src/main.js?v=8"></script>
+  <script type="module" src="./src/main.js?v=9"></script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -153,6 +153,14 @@
               </div>
             </div>
 
+            <div id="lobby-spectators-box" class="spectators-box">
+              <div class="spectators-head">
+                <span class="team-title">👀 Зрители (на жълтия фотьойл)</span>
+                <button id="btn-become-spectator" type="button" class="btn btn-paper btn-sm">Гледай</button>
+              </div>
+              <div id="lobby-spectators-list" class="spectator-chips"></div>
+            </div>
+
             <div class="lobby-ready-row">
               <button id="btn-lobby-ready" type="button" class="btn btn-paper btn-lg">Готов съм</button>
             </div>
@@ -172,8 +180,12 @@
             <label for="join-code-input">Код на стаята (4 символа)</label>
             <input id="join-code-input" class="code-input" type="text" maxlength="8" placeholder="H7K4" autocomplete="off" />
           </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="join-as-spectator" />
+            <span>Влез като зрител (само гледам)</span>
+          </label>
           <p class="hint">
-            Въведи кода от приятел или отвори линка за покана.
+            Въведи кода от приятел или отвори линка за покана. Ако стаята е пълна (4/4) или играта е почнала, влизаш директно като зрител.
           </p>
           <button id="btn-join-room" class="btn btn-primary btn-lg">Влез в стаята</button>
         </div>
@@ -210,6 +222,7 @@
             <span id="contract-text"></span>
             <span id="contract-mult" class="mult-badge hidden"></span>
           </div>
+          <span id="spectators-count-pill" class="spectators-count-pill hidden" title="Зрители в стаята">👀 0</span>
         </div>
 
         <div class="hud-center">
@@ -346,6 +359,7 @@
             </div>
           </div>
 
+          <div id="spectator-banner" class="spectator-banner hidden">👀 Режим Зрител — гледаш играта на живо</div>
           <div class="my-hand" id="my-hand"></div>
 
           <div class="player-badge my-badge" id="badge-rel-0">

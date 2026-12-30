@@ -672,6 +672,25 @@ export class BeloteEngine {
       humanSeatCount: s.seats.filter((st) => !st.isBot).length,
       statusMessage: s.statusMessage,
       actionBubbles: s.actionBubbles,
+      isSpectator: false,
+    };
+  }
+
+  /**
+   * Produces a STRICTLY sanitized view for spectators:
+   * NO player's private hand cards or legal moves are ever exposed!
+   */
+  getSpectatorView() {
+    const base = this.getPlayerView(0);
+    if (!base) return null;
+    return {
+      ...base,
+      isSpectator: true,
+      myHand: [],
+      legalBids: [],
+      legalPlays: [],
+      beloteCardIds: [],
+      myPendingDeclarations: [],
     };
   }
 

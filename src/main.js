@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=8';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=8';
-import { BeloteEngine } from './engine.js?v=8';
-import { MultiplayerManager } from './network.js?v=8';
-import { sound } from './sound.js?v=8';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=8';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=8';
+} from './constants.js?v=9';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=9';
+import { BeloteEngine } from './engine.js?v=9';
+import { MultiplayerManager } from './network.js?v=9';
+import { sound } from './sound.js?v=9';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=9';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=9';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=8';
+} from './storage.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,7 +89,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=8');
+    const mod = await import('./scene3d.js?v=9');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
@@ -390,11 +390,18 @@ function getDrinkById(id) {
 }
 
 function getMyAbsSeat() {
-  if (appState.currentView) return appState.currentView.viewerSeat;
   if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
-    return net.mySeat;
+    return net.mySeat >= 0 ? net.mySeat : 0;
   }
+  if (appState.currentView) return appState.currentView.viewerSeat;
   return 0;
+}
+
+function isLocalSpectator() {
+  return (
+    Boolean(appState.currentView?.isSpectator) ||
+    ((appState.mode === 'online_host' || appState.mode === 'online_guest') && net.mySeat === -1)
+  );
 }
 
 function getSmokeById(id) {
@@ -987,12 +994,12 @@ function showBanterBubble(absSeat, text, kind = 'praise') {
 }
 
 function handleIncomingBanter(payload) {
-  if (!payload || typeof payload.seat !== 'number' || !payload.text) return;
+  if (!payload || !payload.text) return;
   const viewerSeat = getMyAbsSeat();
   if (
     !payload._localEcho &&
     appState.mode === 'online_guest' &&
-    payload.seat === viewerSeat &&
+    ((payload.isSpectator && isLocalSpectator()) || (!payload.isSpectator && payload.seat === viewerSeat)) &&
     appState.lastLocalBanterText === payload.text &&
     Date.now() - appState.lastLocalBanterTs < 2500
   ) {
@@ -1005,6 +1012,14 @@ function handleIncomingBanter(payload) {
   const kind = payload.kind || 'praise';
   if (kind === 'roast') sound.roast();
   else sound.praise();
+
+  if (payload.isSpectator || typeof payload.seat !== 'number' || payload.seat < 0) {
+    const senderName = payload.name || 'Зрител';
+    showFifthGuyReaction(`👀 ${senderName}: ${payload.text}`);
+    appendChatMessage({ name: `👀 ${senderName}`, text: payload.text, system: false });
+    return;
+  }
+
   showBanterBubble(payload.seat, payload.text, kind);
   const senderName =
     payload.name || appState.currentView?.seats?.[payload.seat]?.name || 'Играч';
@@ -1341,6 +1356,17 @@ function renderGameView(view) {
     contractPill.classList.add('hidden');
   }
 
+  const specCountPill = $('spectators-count-pill');
+  const specCount = (appState.lobby?.spectators || []).length;
+  if (specCountPill) {
+    if (specCount > 0 && (appState.mode === 'online_host' || appState.mode === 'online_guest')) {
+      specCountPill.textContent = `👀 ${specCount}`;
+      specCountPill.classList.remove('hidden');
+    } else {
+      specCountPill.classList.add('hidden');
+    }
+  }
+
   $('status-banner').textContent = view.statusMessage || `Раздаване #${view.roundNumber}`;
   $('btn-last-trick').disabled = !view.lastTrick;
 
@@ -1349,6 +1375,7 @@ function renderGameView(view) {
   }
 
   // 2) Render all 4 seats relative to viewerSeat (0=bottom, 1=right, 2=top, 3=left)
+  const isSpectator = Boolean(view.isSpectator);
   const firstHandSeat = nextSeat(view.dealer);
   for (let rel = 0; rel < 4; rel++) {
     const absSeat = (viewerSeat + rel) % 4;
@@ -1360,8 +1387,8 @@ function renderGameView(view) {
     const firstEl = $(`first-rel-${rel}`);
     const bubbleEl = $(`bubble-rel-${rel}`);
 
-    nameEl.textContent = rel === 0 ? `${seatInfo.name} (Ти)` : seatInfo.name;
-    metaEl.textContent = rel === 2 ? 'Партньор' : '';
+    nameEl.textContent = rel === 0 && !isSpectator ? `${seatInfo.name} (Ти)` : seatInfo.name;
+    metaEl.textContent = rel === 2 && !isSpectator ? 'Партньор' : '';
 
     badge.classList.toggle(
       'active-turn',
@@ -1437,7 +1464,7 @@ function renderGameView(view) {
 
   // 4) Bidding Panel
   const biddingPanel = $('bidding-panel');
-  const isMyBidTurn = view.phase === 'bidding' && view.currentSeat === viewerSeat;
+  const isMyBidTurn = !isSpectator && view.phase === 'bidding' && view.currentSeat === viewerSeat;
   if (isMyBidTurn) {
     biddingPanel.classList.remove('hidden');
     const highest = view.bidding?.contract;
@@ -1479,31 +1506,39 @@ function renderGameView(view) {
   beloteWrap.classList.toggle('hidden', !hasBelote);
   declareBar.classList.toggle('hidden', !hasAnn && !hasBelote);
 
-  // 6) Render My Hand
+  // 6) Render My Hand (or Spectator Banner if watching!)
   const handEl = $('my-hand');
+  const specBanner = $('spectator-banner');
   handEl.innerHTML = '';
-  const isMyPlayTurn = view.phase === 'playing' && view.currentSeat === viewerSeat;
-  const legalPlaySet = new Set(view.legalPlays || []);
-  const beloteSet = new Set(view.beloteCardIds || []);
+  if (isSpectator) {
+    handEl.classList.add('hidden');
+    specBanner?.classList.remove('hidden');
+  } else {
+    handEl.classList.remove('hidden');
+    specBanner?.classList.add('hidden');
+    const isMyPlayTurn = view.phase === 'playing' && view.currentSeat === viewerSeat;
+    const legalPlaySet = new Set(view.legalPlays || []);
+    const beloteSet = new Set(view.beloteCardIds || []);
 
-  for (const card of view.myHand) {
-    const playable = isMyPlayTurn && legalPlaySet.has(card.id);
-    const dimUnplayable = isMyPlayTurn && !playable;
-    const cardEl = createCardElement(card, {
-      contract: view.contract,
-      playable,
-      dimUnplayable,
-      isBeloteCard: beloteSet.has(card.id),
-      onClick: (clickedCard) => {
-        dispatchPlayerAction({
-          type: 'play',
-          cardId: clickedCard.id,
-          declareAnnouncements: $('chk-declare-ann').checked,
-          declareBelote: $('chk-declare-belote').checked,
-        });
-      },
-    });
-    handEl.appendChild(cardEl);
+    for (const card of view.myHand) {
+      const playable = isMyPlayTurn && legalPlaySet.has(card.id);
+      const dimUnplayable = isMyPlayTurn && !playable;
+      const cardEl = createCardElement(card, {
+        contract: view.contract,
+        playable,
+        dimUnplayable,
+        isBeloteCard: beloteSet.has(card.id),
+        onClick: (clickedCard) => {
+          dispatchPlayerAction({
+            type: 'play',
+            cardId: clickedCard.id,
+            declareAnnouncements: $('chk-declare-ann').checked,
+            declareBelote: $('chk-declare-belote').checked,
+          });
+        },
+      });
+      handEl.appendChild(cardEl);
+    }
   }
 
   // 7) Sync 3D Apartment Scene + Notebook-Only End-of-Round Action Bar
@@ -1517,37 +1552,40 @@ function renderGameView(view) {
   const tableEl = $('table-felt');
   const readySeats = view.readySeats || [];
   const totalHumans = view.humanSeatCount || 1;
-  const iAmReady = readySeats.includes(viewerSeat);
+  const iAmReady = !isSpectator && readySeats.includes(viewerSeat);
   const readyCount = readySeats.length;
 
-  const readyNextLabel =
-    totalHumans <= 1
-      ? 'Готов съм — Следващо раздаване'
-      : iAmReady
-      ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме останалите...`
-      : `Готов съм (${readyCount}/${totalHumans})`;
+  const readyNextLabel = isSpectator
+    ? `👀 Зрител — чакаме играчите (${readyCount}/${totalHumans})...`
+    : totalHumans <= 1
+    ? 'Готов съм — Следващо раздаване'
+    : iAmReady
+    ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме останалите...`
+    : `Готов съм (${readyCount}/${totalHumans})`;
 
-  const readyRematchLabel =
-    totalHumans <= 1
-      ? 'Нова игра'
-      : iAmReady
-      ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме...`
-      : `Готов за нова игра (${readyCount}/${totalHumans})`;
+  const readyRematchLabel = isSpectator
+    ? `👀 Зрител — чакаме играчите (${readyCount}/${totalHumans})...`
+    : totalHumans <= 1
+    ? 'Нова игра'
+    : iAmReady
+    ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме...`
+    : `Готов за нова игра (${readyCount}/${totalHumans})`;
 
   const isOnline = appState.mode === 'online_host' || appState.mode === 'online_guest';
+  const canReturnLobby = isOnline && (!isSpectator || net.role === 'host');
 
   if (view.phase === 'roundSummary') {
     if (scene3d) {
       roundModal.classList.add('hidden');
       tableEl.classList.add('notebook-focus-mode');
       $('btn-nb-next').classList.remove('hidden');
-      $('btn-nb-next').disabled = iAmReady;
+      $('btn-nb-next').disabled = isSpectator || iAmReady;
       $('btn-nb-next').textContent = readyNextLabel;
       $('nb-matchover-actions').classList.add('hidden');
       nbBar.classList.remove('hidden');
     } else {
       renderRoundModal(view);
-      $('btn-next-round').disabled = iAmReady;
+      $('btn-next-round').disabled = isSpectator || iAmReady;
       $('btn-next-round').textContent = readyNextLabel;
       roundModal.classList.remove('hidden');
       nbBar.classList.add('hidden');
@@ -1557,14 +1595,14 @@ function renderGameView(view) {
       roundModal.classList.add('hidden');
       $('btn-nb-next').classList.add('hidden');
       $('nb-matchover-actions').classList.remove('hidden');
-      $('btn-nb-rematch').disabled = iAmReady;
+      $('btn-nb-rematch').disabled = isSpectator || iAmReady;
       $('btn-nb-rematch').textContent = readyRematchLabel;
-      $('btn-nb-lobby').classList.toggle('hidden', !isOnline);
+      $('btn-nb-lobby').classList.toggle('hidden', !canReturnLobby);
     } else {
       renderRoundModal(view);
-      $('btn-rematch').disabled = iAmReady;
+      $('btn-rematch').disabled = isSpectator || iAmReady;
       $('btn-rematch').textContent = readyRematchLabel;
-      $('btn-back-lobby').classList.toggle('hidden', !isOnline);
+      $('btn-back-lobby').classList.toggle('hidden', !canReturnLobby);
       roundModal.classList.remove('hidden');
       nbBar.classList.add('hidden');
     }
@@ -1670,15 +1708,43 @@ function renderLobby() {
   $('lobby-room-code').textContent = lobby.roomCode;
 
   const isHost = net.role === 'host';
+  const iAmSpectator = appState.myLobbySeat === -1;
   $('lobby-host-controls').classList.toggle('hidden', !isHost);
   $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
-  const mySeatObj = lobby.seats[appState.myLobbySeat];
-  const iAmReady = Boolean(mySeatObj?.ready);
   const readyBtn = $('btn-lobby-ready');
   if (readyBtn) {
-    readyBtn.textContent = iAmReady ? '✓ Готов съм (Отмени)' : 'Готов съм';
-    readyBtn.classList.toggle('is-ready', iAmReady);
+    if (iAmSpectator) {
+      readyBtn.classList.add('hidden');
+    } else {
+      readyBtn.classList.remove('hidden');
+      const mySeatObj = lobby.seats[appState.myLobbySeat];
+      const iAmReady = Boolean(mySeatObj?.ready);
+      readyBtn.textContent = iAmReady ? '✓ Готов съм (Отмени)' : 'Готов съм';
+      readyBtn.classList.toggle('is-ready', iAmReady);
+    }
+  }
+
+  const specBtn = $('btn-become-spectator');
+  if (specBtn) {
+    specBtn.classList.toggle('hidden', iAmSpectator);
+  }
+
+  const specListEl = $('lobby-spectators-list');
+  const spectators = lobby.spectators || [];
+  if (specListEl) {
+    if (spectators.length === 0) {
+      specListEl.innerHTML =
+        '<span class="spec-empty">Няма зрители. При пълна стая (4/4) или започнала игра новите влизат тук.</span>';
+    } else {
+      specListEl.innerHTML = spectators
+        .map((sp) => {
+          const isMeSpec = sp.peerId === net.clientId;
+          const crown = sp.isHost ? '👑 ' : '';
+          return `<span class="spectator-chip ${isMeSpec ? 'is-me' : ''}">${crown}👀 ${escapeHtml(sp.name)}${isMeSpec ? ' (Ти)' : ''}</span>`;
+        })
+        .join('');
+    }
   }
 
   const humans = lobby.seats.filter((s) => !s.isBot);
@@ -1698,7 +1764,11 @@ function renderLobby() {
       startBtn.disabled = true;
       startBtn.textContent = `Чакаме готови (${readyCount}/${humans.length})`;
     }
+  } else if (iAmSpectator) {
+    $('lobby-guest-wait').textContent =
+      'Гледаш като зрител — кликни върху свободно място, ако искаш да играеш, или изчакай старта.';
   } else {
+    const iAmReady = Boolean(lobby.seats[appState.myLobbySeat]?.ready);
     $('lobby-guest-wait').textContent = iAmReady
       ? `Готов си (${readyCount}/${humans.length}) — чакаме домакинът да пусне играта...`
       : 'Натисни „Готов съм“, за да знае домакинът кога да пусне играта.';
@@ -1709,17 +1779,20 @@ function renderLobby() {
     const el = $(`lobby-seat-${seat}`);
     if (!el) continue;
 
-    const isMe = seat === appState.myLobbySeat;
+    const isMe = !iAmSpectator && seat === appState.myLobbySeat;
+    const canClick = iAmSpectator ? s.isBot : !isMe;
     el.className = 'lobby-seat';
     if (s.isBot) el.classList.add('is-bot');
     if (isMe) el.classList.add('is-me');
-    if (!isMe) el.classList.add('can-swap');
+    if (canClick) el.classList.add('can-swap');
     if (!s.isBot && s.ready) el.classList.add('is-ready');
 
     el.title = isMe
       ? 'Твоето място'
       : s.isBot
       ? 'Кликни, за да седнеш тук'
+      : iAmSpectator
+      ? 'Заето място'
       : 'Кликни, за да си размените местата';
 
     const icon = s.isBot ? '○' : s.isHost ? '👑' : '🧑';
@@ -1733,7 +1806,7 @@ function renderLobby() {
       ${rightTag}
     `;
     el.onclick = () => {
-      if (!isMe) {
+      if (canClick) {
         net.switchSeat(appState.myLobbySeat, seat);
       }
     };
@@ -2125,19 +2198,23 @@ function initUI() {
     setMenuStatus('');
   });
 
-  // Lobby Ready toggle & Start Online Match
+  // Lobby Ready toggle, Become Spectator & Start Online Match
   $('btn-lobby-ready').addEventListener('click', () => {
     net.toggleLobbyReady();
+  });
+  $('btn-become-spectator').addEventListener('click', () => {
+    net.becomeSpectator();
   });
   $('btn-start-online').addEventListener('click', startOnlineMatch);
 
   // Join Online Room
   $('btn-join-room').addEventListener('click', async () => {
     const code = $('join-code-input').value;
+    const asSpectator = Boolean($('join-as-spectator')?.checked);
     const btn = $('btn-join-room');
     btn.disabled = true;
     try {
-      await net.joinRoom(code, getPlayerName(), { ...appState.myAvatar });
+      await net.joinRoom(code, getPlayerName(), { ...appState.myAvatar }, { asSpectator });
       appState.mode = 'online_guest';
       switchTab('host'); // Show shared lobby view
     } catch {
@@ -2343,6 +2420,8 @@ function exitToMenu() {
   $('chat-drawer').classList.add('hidden');
   $('chat-unread-dot')?.classList.add('hidden');
   $('btn-chat-toggle').classList.add('hidden');
+  $('spectators-count-pill')?.classList.add('hidden');
+  $('spectator-banner')?.classList.add('hidden');
   refreshResumeButton();
   showScreen('menu');
 }
