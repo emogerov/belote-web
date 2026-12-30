@@ -205,3 +205,57 @@ test('Multiplayer (MQTT): Lobby Ready voting, Host Migration on leave, and Retur
   phoneGuest.destroy();
   delete globalThis.window;
 });
+
+test('Multiplayer (MQTT): Direct human-to-human seat swap in a full 4/4 room', async () => {
+  globalThis.window = {
+    mqtt: createMockMqtt(),
+    location: { href: 'https://emogerov.github.io/belote-web/' },
+  };
+
+  const p0 = new MultiplayerManager({});
+  const p1 = new MultiplayerManager({});
+  const p2 = new MultiplayerManager({});
+  const p3 = new MultiplayerManager({});
+
+  const { roomCode } = await p0.createRoom('Ани');
+  await p1.joinRoom(roomCode, 'Боби');
+  await p2.joinRoom(roomCode, 'Вики');
+  await p3.joinRoom(roomCode, 'Гошо');
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Mark everyone ready first
+  p0.setLobbyReady(true);
+  p1.setLobbyReady(true);
+  p2.setLobbyReady(true);
+  p3.setLobbyReady(true);
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Room is 4/4 full: Боби (seat 1) clicks Вики (seat 2) to swap teams!
+  p1.switchSeat(1, 2);
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(p0.lobby.seats[2].name, 'Боби');
+  assert.equal(p0.lobby.seats[1].name, 'Вики');
+  assert.equal(p1.mySeat, 2);
+  assert.equal(p2.mySeat, 1);
+  // Swapped players have ready reset so they confirm the new teams; others stay ready
+  assert.equal(p0.lobby.seats[1].ready, false);
+  assert.equal(p0.lobby.seats[2].ready, false);
+  assert.equal(p0.lobby.seats[0].ready, true);
+  assert.equal(p0.lobby.seats[3].ready, true);
+
+  // Host (Ани, seat 0) can also swap directly with Гошо (seat 3)!
+  p0.switchSeat(0, 3);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(p0.mySeat, 3);
+  assert.equal(p3.mySeat, 0);
+  assert.equal(p0.lobby.seats[3].isHost, true);
+  assert.equal(p0.lobby.seats[0].name, 'Гошо');
+  assert.equal(p0.lobby.seats[3].name, 'Ани');
+
+  p3.destroy();
+  p2.destroy();
+  p1.destroy();
+  p0.destroy();
+  delete globalThis.window;
+});

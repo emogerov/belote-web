@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=7';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=7';
-import { BeloteEngine } from './engine.js?v=7';
-import { MultiplayerManager } from './network.js?v=7';
-import { sound } from './sound.js?v=7';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=7';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=7';
+} from './constants.js?v=8';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=8';
+import { BeloteEngine } from './engine.js?v=8';
+import { MultiplayerManager } from './network.js?v=8';
+import { sound } from './sound.js?v=8';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=8';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=8';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=7';
+} from './storage.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,7 +89,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=7');
+    const mod = await import('./scene3d.js?v=8');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
@@ -1709,10 +1709,18 @@ function renderLobby() {
     const el = $(`lobby-seat-${seat}`);
     if (!el) continue;
 
+    const isMe = seat === appState.myLobbySeat;
     el.className = 'lobby-seat';
     if (s.isBot) el.classList.add('is-bot');
-    if (seat === appState.myLobbySeat) el.classList.add('is-me');
+    if (isMe) el.classList.add('is-me');
+    if (!isMe) el.classList.add('can-swap');
     if (!s.isBot && s.ready) el.classList.add('is-ready');
+
+    el.title = isMe
+      ? 'Твоето място'
+      : s.isBot
+      ? 'Кликни, за да седнеш тук'
+      : 'Кликни, за да си размените местата';
 
     const icon = s.isBot ? '○' : s.isHost ? '👑' : '🧑';
     const rightTag = s.isBot
@@ -1725,7 +1733,7 @@ function renderLobby() {
       ${rightTag}
     `;
     el.onclick = () => {
-      if (s.isBot) {
+      if (!isMe) {
         net.switchSeat(appState.myLobbySeat, seat);
       }
     };

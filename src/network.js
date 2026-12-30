@@ -678,6 +678,8 @@ export class MultiplayerManager {
       this.mySeat = msg.seat;
     } else if (msg.type === 'lobby') {
       this.lobby = msg.lobby;
+      const mine = this.lobby?.seats?.find((s) => s.peerId === this.clientId);
+      if (mine) this.mySeat = mine.seat;
       this.onLobbyUpdate(this.lobby, this.mySeat);
     } else if (msg.type === 'game_view') {
       this.onGameView(msg.view);
@@ -765,31 +767,72 @@ export class MultiplayerManager {
 
     const src = this.lobby.seats[fromSeat];
     const dst = this.lobby.seats[targetSeat];
-    if (!dst.isBot) return;
+    if (!src || !dst) return;
 
-    dst.name = src.name;
-    dst.isBot = false;
-    dst.isHost = src.isHost;
-    dst.ready = Boolean(src.ready);
-    dst.peerId = src.peerId;
-    dst.avatar = src.avatar;
+    if (dst.isBot) {
+      dst.name = src.name;
+      dst.isBot = false;
+      dst.isHost = src.isHost;
+      dst.ready = Boolean(src.ready);
+      dst.peerId = src.peerId;
+      dst.avatar = src.avatar;
 
-    src.name = DEFAULT_BOT_NAMES[fromSeat];
-    src.isBot = true;
-    src.isHost = false;
-    src.ready = false;
-    src.peerId = null;
-    src.avatar = DEFAULT_BOT_AVATARS[fromSeat];
+      src.name = DEFAULT_BOT_NAMES[fromSeat];
+      src.isBot = true;
+      src.isHost = false;
+      src.ready = false;
+      src.peerId = null;
+      src.avatar = DEFAULT_BOT_AVATARS[fromSeat];
 
-    if (dst.isHost) {
-      this.mySeat = targetSeat;
-    }
+      if (dst.isHost) {
+        this.mySeat = targetSeat;
+      }
 
-    if (dst.peerId && dst.peerId !== this.clientId) {
-      this.publishJson(this.topicPrivate(dst.peerId), {
-        type: 'seat_assigned',
-        seat: targetSeat,
-      });
+      if (dst.peerId && dst.peerId !== this.clientId) {
+        this.publishJson(this.topicPrivate(dst.peerId), {
+          type: 'seat_assigned',
+          seat: targetSeat,
+        });
+      }
+    } else {
+      // Direct swap between two human players (works smoothly even when room is 4/4 full!)
+      const prevDst = {
+        name: dst.name,
+        isHost: dst.isHost,
+        peerId: dst.peerId,
+        avatar: dst.avatar,
+      };
+
+      dst.name = src.name;
+      dst.isHost = src.isHost;
+      dst.peerId = src.peerId;
+      dst.avatar = src.avatar;
+      dst.ready = false;
+
+      src.name = prevDst.name;
+      src.isHost = prevDst.isHost;
+      src.peerId = prevDst.peerId;
+      src.avatar = prevDst.avatar;
+      src.ready = false;
+
+      if (dst.isHost) {
+        this.mySeat = targetSeat;
+      } else if (src.isHost) {
+        this.mySeat = fromSeat;
+      }
+
+      if (dst.peerId && dst.peerId !== this.clientId) {
+        this.publishJson(this.topicPrivate(dst.peerId), {
+          type: 'seat_assigned',
+          seat: targetSeat,
+        });
+      }
+      if (src.peerId && src.peerId !== this.clientId) {
+        this.publishJson(this.topicPrivate(src.peerId), {
+          type: 'seat_assigned',
+          seat: fromSeat,
+        });
+      }
     }
 
     this.broadcastLobby();

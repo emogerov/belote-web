@@ -1559,6 +1559,12 @@ input[type="text"]:focus {
   color: #166534;
   border-color: #22c55e;
 }
+.lobby-seat.can-swap {
+  cursor: pointer;
+}
+.lobby-seat.can-swap:hover {
+  border-color: var(--brass);
+}
 .lobby-seat.is-ready {
   border-color: #22c55e;
   background: #f0fdf4;
