@@ -181,6 +181,14 @@ export class BeloteEngine {
     this.maybeTriggerBot();
   }
 
+  restoreState(snapshot) {
+    if (!snapshot) return;
+    this.clearTimers();
+    this.state = JSON.parse(JSON.stringify(snapshot));
+    this.emitState();
+    this.maybeTriggerBot();
+  }
+
   setBubble(seat, text, tone = 'info') {
     if (!this.state) return;
     this.state.actionBubbles[seat] = {

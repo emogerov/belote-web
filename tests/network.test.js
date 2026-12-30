@@ -115,3 +115,93 @@ test('Multiplayer (MQTT): Host creates room, Guest joins, switches seat, and exc
   host.destroy();
   delete globalThis.window;
 });
+
+test('Multiplayer (MQTT): Lobby Ready voting, Host Migration on leave, and Return to Same Room Lobby', async () => {
+  globalThis.window = {
+    mqtt: createMockMqtt(),
+    location: { href: 'https://emogerov.github.io/belote-web/' },
+  };
+
+  let phonePromoted = false;
+  let phoneLobby = null;
+  let friendLobby = null;
+  let phoneReturnEvent = null;
+  let friendReturnEvent = null;
+
+  const pcHost = new MultiplayerManager({});
+  const phoneGuest = new MultiplayerManager({
+    onLobbyUpdate: (lobby) => {
+      phoneLobby = lobby;
+    },
+    onHostPromoted: ({ lobby }) => {
+      phonePromoted = true;
+      phoneLobby = lobby;
+    },
+    onReturnToLobby: (info) => {
+      phoneReturnEvent = info;
+    },
+  });
+  const friendGuest = new MultiplayerManager({
+    onLobbyUpdate: (lobby) => {
+      friendLobby = lobby;
+    },
+    onReturnToLobby: (info) => {
+      friendReturnEvent = info;
+    },
+  });
+
+  // 1) PC creates room, Phone (seat 1) & Friend (seat 2) join
+  const { roomCode } = await pcHost.createRoom('Емо-PC');
+  await phoneGuest.joinRoom(roomCode, 'Емо-Телефон');
+  await friendGuest.joinRoom(roomCode, 'Добрин');
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 2) Lobby Ready toggle works & survives seat switch
+  phoneGuest.toggleLobbyReady();
+  friendGuest.toggleLobbyReady();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(pcHost.lobby.seats[1].ready, true);
+  assert.equal(pcHost.lobby.seats[2].ready, true);
+
+  friendGuest.switchSeat(2, 3);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(pcHost.lobby.seats[3].name, 'Добрин');
+  assert.equal(pcHost.lobby.seats[3].ready, true);
+  assert.equal(pcHost.lobby.seats[2].isBot, true);
+
+  // 3) PC leaves the room -> PC profile is removed from seat 0 & Phone (seat 1) becomes Host!
+  pcHost.destroy();
+  await new Promise((r) => setTimeout(r, 50));
+
+  assert.equal(phonePromoted, true, 'Phone should be promoted to Host');
+  assert.equal(phoneGuest.role, 'host');
+  assert.equal(phoneLobby.seats[0].isBot, true, 'Old PC seat 0 should now be free');
+  assert.equal(phoneLobby.seats[1].isHost, true, 'Phone seat 1 should now hold Host crown');
+  assert.equal(friendLobby.seats[1].isHost, true, 'Friend should see Phone as new Host');
+
+  // 4) New Host (Phone) can move into old PC seat 0, and Friend can switch seats via new Host!
+  phoneGuest.switchSeat(1, 0);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(phoneGuest.mySeat, 0);
+  assert.equal(friendLobby.seats[0].name, 'Емо-Телефон');
+
+  // 5) Start match, then return everyone to the SAME room lobby to swap teams!
+  phoneGuest.lobby.started = true;
+  phoneGuest.broadcastLobby();
+  await new Promise((r) => setTimeout(r, 20));
+
+  friendGuest.requestReturnToLobby();
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.ok(phoneReturnEvent, 'New Host should return to lobby');
+  assert.ok(friendReturnEvent, 'Friend should return to lobby');
+  assert.equal(phoneReturnEvent.lobby.roomCode, roomCode);
+  assert.equal(friendReturnEvent.lobby.roomCode, roomCode);
+  assert.equal(phoneReturnEvent.lobby.started, false);
+  assert.equal(phoneReturnEvent.lobby.seats[0].ready, false);
+  assert.equal(phoneReturnEvent.lobby.seats[3].ready, false);
+
+  friendGuest.destroy();
+  phoneGuest.destroy();
+  delete globalThis.window;
+});

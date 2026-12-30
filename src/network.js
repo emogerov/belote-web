@@ -26,6 +26,18 @@ function brokerForRoomCode(code) {
   return BROKERS.find((b) => b.code === first) || BROKERS[0];
 }
 
+function findNextHumanSeat(lobby, afterSeat, excludePeerId = null) {
+  if (!lobby?.seats) return null;
+  for (let offset = 1; offset <= 3; offset++) {
+    const idx = (afterSeat + offset) % 4;
+    const s = lobby.seats[idx];
+    if (s && !s.isBot && s.peerId && s.peerId !== excludePeerId) {
+      return s;
+    }
+  }
+  return null;
+}
+
 function loadScriptOnce(src) {
   return new Promise((resolve, reject) => {
     if (typeof document === 'undefined') return reject(new Error('No DOM'));
@@ -40,10 +52,10 @@ function loadScriptOnce(src) {
 
 /**
  * Reliable Mobile-Friendly Multiplayer Manager using MQTT over TLS WebSockets.
- * - Survives mobile 4G/5G CGNAT (no UDP/WebRTC hole-punching needed!)
- * - Survives switching to Viber/WhatsApp to paste the invite link (auto-reconnects!)
- * - Automatic failover across HiveMQ & EMQX brokers
- * - Works 100% statically on GitHub Pages with zero backend!
+ * - Survives mobile 4G/5G CGNAT & app-switching (auto-reconnects!)
+ * - Lobby Ready voting per player
+ * - Automatic Host Migration when creator leaves / closes tab / disconnects
+ * - Return to Same Room Lobby after match end for easy team switching
  */
 export class MultiplayerManager {
   constructor(callbacks = {}) {
@@ -55,6 +67,8 @@ export class MultiplayerManager {
     this.onError = callbacks.onError || (() => {});
     this.onActionFromGuest = callbacks.onActionFromGuest || (() => {});
     this.onGuestDisconnected = callbacks.onGuestDisconnected || (() => {});
+    this.onHostPromoted = callbacks.onHostPromoted || (() => {});
+    this.onReturnToLobby = callbacks.onReturnToLobby || (() => {});
     this.onLeaderboardSync = callbacks.onLeaderboardSync || (() => {});
     this.getLocalOnlineRecords = callbacks.getLocalOnlineRecords || (() => []);
     this.onDrinkEvent = callbacks.onDrinkEvent || (() => {});
@@ -70,11 +84,14 @@ export class MultiplayerManager {
     this.myAvatar = { ...DEFAULT_USER_AVATAR };
     this.mySeat = 0;
 
-    // Host state
+    // Room & heartbeat state
     this.lobby = null;
     this.lastEngine = null;
     this.guestHeartbeats = new Map(); // guestId -> lastSeenTs
     this.heartbeatTimer = null;
+    this.hostPingTimer = null;
+    this.lastHostSeen = 0;
+    this._guestJoinSettler = null;
 
     // Mobile visibility resume helper
     this.handleVisibility = () => {
@@ -86,8 +103,18 @@ export class MultiplayerManager {
         }
       }
     };
+    // Cleanly release seat / hand over Host when closing PC tab or leaving page!
+    this.handlePageUnload = () => {
+      if (this.role !== 'offline') {
+        this.destroy();
+      }
+    };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibility);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', this.handlePageUnload);
+      window.addEventListener('beforeunload', this.handlePageUnload);
     }
   }
 
@@ -130,17 +157,69 @@ export class MultiplayerManager {
     return url.toString();
   }
 
-  destroy() {
+  clearTimers() {
     if (this.heartbeatTimer) {
       clearInterval(this.heartbeatTimer);
       this.heartbeatTimer = null;
     }
-    if (this.role === 'guest' && this.client && this.client.connected && this.roomCode) {
-      this.publishJson(this.topicToHost(), { type: 'leave', from: this.clientId });
+    if (this.hostPingTimer) {
+      clearInterval(this.hostPingTimer);
+      this.hostPingTimer = null;
     }
+  }
+
+  destroy() {
+    this.clearTimers();
+
+    if (this.client && this.client.connected && this.roomCode) {
+      if (this.role === 'host' && this.lobby) {
+        // Gracefully free our seat & promote the next human in seat order to Host!
+        const oldSeat = this.mySeat;
+        const oldName = this.myName;
+        const leavingSeatObj = this.lobby.seats[oldSeat];
+        if (leavingSeatObj) {
+          leavingSeatObj.isBot = true;
+          leavingSeatObj.isHost = false;
+          leavingSeatObj.peerId = null;
+          leavingSeatObj.ready = false;
+          leavingSeatObj.name = DEFAULT_BOT_NAMES[oldSeat];
+          leavingSeatObj.avatar = DEFAULT_BOT_AVATARS[oldSeat];
+        }
+
+        const nextHost = findNextHumanSeat(this.lobby, oldSeat, this.clientId);
+        if (nextHost) {
+          nextHost.isHost = true;
+          let engineState = null;
+          if (this.lastEngine?.state && this.lobby.started) {
+            try {
+              engineState = JSON.parse(JSON.stringify(this.lastEngine.state));
+              if (engineState.seats?.[oldSeat]) {
+                engineState.seats[oldSeat].isBot = true;
+                engineState.seats[oldSeat].peerId = null;
+                engineState.seats[oldSeat].name = DEFAULT_BOT_NAMES[oldSeat];
+              }
+            } catch {
+              engineState = null;
+            }
+          }
+          this.publishJson(this.topicBroadcast(), {
+            type: 'host_transfer',
+            newHostId: nextHost.peerId,
+            newHostSeat: nextHost.seat,
+            oldHostSeat: oldSeat,
+            oldHostName: oldName,
+            lobby: this.lobby,
+            engineState,
+          });
+        }
+      } else if (this.role === 'guest') {
+        this.publishJson(this.topicToHost(), { type: 'leave', from: this.clientId });
+      }
+    }
+
     if (this.client) {
       try {
-        this.client.end(true);
+        this.client.end(false);
       } catch {}
       this.client = null;
     }
@@ -149,6 +228,7 @@ export class MultiplayerManager {
     this.roomCode = null;
     this.lobby = null;
     this.lastEngine = null;
+    this._guestJoinSettler = null;
   }
 
   connectBroker(mqttLib, brokerUrl, timeoutMs = 6500) {
@@ -196,6 +276,132 @@ export class MultiplayerManager {
     });
   }
 
+  attachUnifiedClientHandlers() {
+    if (!this.client) return;
+
+    const subscribeCurrentTopics = () => {
+      if (!this.client || !this.roomCode) return;
+      if (this.role === 'host') {
+        this.client.subscribe(this.topicToHost(), { qos: 0 });
+      } else if (this.role === 'guest') {
+        this.client.subscribe(
+          [this.topicBroadcast(), this.topicPrivate(this.clientId)],
+          { qos: 0 }
+        );
+      }
+    };
+
+    this.client.on('connect', () => {
+      subscribeCurrentTopics();
+      if (this.role === 'host' && this.lobby) {
+        this.broadcastLobby();
+      }
+    });
+
+    this.client.on('message', (_topic, payloadBuf) => {
+      let msg;
+      try {
+        msg = JSON.parse(payloadBuf.toString());
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+      if (this.role === 'host') {
+        this.handleGuestMessage(msg);
+      } else if (this.role === 'guest') {
+        this.handleHostBroadcastMessage(msg);
+      }
+    });
+
+    this.client.on('error', () => {
+      // Non-fatal: mqtt.js auto-reconnects silently without killing the room!
+    });
+  }
+
+  startHostTimers() {
+    this.clearTimers();
+
+    // Monitor guest heartbeats (45s silence -> replace with bot)
+    this.heartbeatTimer = setInterval(() => {
+      if (this.role !== 'host' || !this.lobby) return;
+      const now = Date.now();
+      for (const seatObj of this.lobby.seats) {
+        if (!seatObj.isBot && seatObj.peerId && seatObj.peerId !== this.clientId) {
+          const lastSeen = this.guestHeartbeats.get(seatObj.peerId) || now;
+          if (now - lastSeen > 45000) {
+            this.removeGuestById(seatObj.peerId);
+          }
+        }
+      }
+    }, 10000);
+
+    // Periodic host heartbeat so guests can detect abrupt crashes and auto-promote!
+    this.hostPingTimer = setInterval(() => {
+      if (this.role === 'host' && this.lobby) {
+        this.publishJson(this.topicBroadcast(), { type: 'host_ping', ts: Date.now() });
+      }
+    }, 6000);
+  }
+
+  startGuestTimers() {
+    this.clearTimers();
+    this.lastHostSeen = Date.now();
+
+    // Periodic ping to host + silent host crash failover detection (18s)
+    this.heartbeatTimer = setInterval(() => {
+      if (this.role !== 'guest') return;
+      this.publishJson(this.topicToHost(), { type: 'ping', from: this.clientId });
+
+      if (this.lobby && Date.now() - this.lastHostSeen > 18000) {
+        const oldHost = this.lobby.seats.find((s) => s.isHost);
+        const oldSeat = oldHost ? oldHost.seat : 0;
+        const nextHost = findNextHumanSeat(this.lobby, oldSeat, oldHost?.peerId || null);
+        if (nextHost && nextHost.peerId === this.clientId) {
+          const oldName = oldHost?.name || 'Домакин';
+          if (oldHost) {
+            oldHost.isBot = true;
+            oldHost.isHost = false;
+            oldHost.peerId = null;
+            oldHost.ready = false;
+            oldHost.name = DEFAULT_BOT_NAMES[oldSeat];
+            oldHost.avatar = DEFAULT_BOT_AVATARS[oldSeat];
+          }
+          nextHost.isHost = true;
+          this.promoteSelfToHost(this.lobby, this.mySeat, null, oldSeat, oldName);
+        }
+      }
+    }, 6000);
+  }
+
+  promoteSelfToHost(lobby, seat, engineState = null, oldHostSeat = 0, oldHostName = 'Домакин') {
+    if (!this.client || !this.roomCode) return;
+    this.role = 'host';
+    this.mySeat = seat;
+    this.lobby = lobby;
+    this._guestJoinSettler = null;
+
+    // Seed heartbeats for all remaining human guests so nobody gets immediately kicked
+    const now = Date.now();
+    this.guestHeartbeats.clear();
+    for (const s of this.lobby.seats) {
+      if (!s.isBot && s.peerId && s.peerId !== this.clientId) {
+        this.guestHeartbeats.set(s.peerId, now);
+      }
+    }
+
+    this.client.subscribe(this.topicToHost(), { qos: 0 });
+    this.startHostTimers();
+    this.broadcastLobby();
+    this.onStatus(`👑 Ти стана новият домакин на стая ${this.roomCode}!`);
+    this.onHostPromoted({
+      lobby: this.lobby,
+      mySeat: this.mySeat,
+      engineState,
+      oldHostSeat,
+      oldHostName,
+    });
+  }
+
   async createRoom(playerName, options = {}) {
     const mqttLib = await this.ensureMqttLoaded();
     if (!mqttLib) {
@@ -207,7 +413,6 @@ export class MultiplayerManager {
     this.destroy();
     this.onStatus('Свързване със сървъра за онлайн стая...');
 
-    // Try brokers in order with automatic failover!
     let connectedClient = null;
     let chosenBroker = null;
     for (const broker of BROKERS) {
@@ -239,53 +444,16 @@ export class MultiplayerManager {
       noEndOnValat: options.noEndOnValat !== false,
       started: false,
       seats: [
-        { seat: 0, name: this.myName, isBot: false, isHost: true, peerId: 'HOST', avatar: this.myAvatar },
-        { seat: 1, name: DEFAULT_BOT_NAMES[1], isBot: true, isHost: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[1] },
-        { seat: 2, name: DEFAULT_BOT_NAMES[2], isBot: true, isHost: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[2] },
-        { seat: 3, name: DEFAULT_BOT_NAMES[3], isBot: true, isHost: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[3] },
+        { seat: 0, name: this.myName, isBot: false, isHost: true, ready: false, peerId: this.clientId, avatar: this.myAvatar },
+        { seat: 1, name: DEFAULT_BOT_NAMES[1], isBot: true, isHost: false, ready: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[1] },
+        { seat: 2, name: DEFAULT_BOT_NAMES[2], isBot: true, isHost: false, ready: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[2] },
+        { seat: 3, name: DEFAULT_BOT_NAMES[3], isBot: true, isHost: false, ready: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[3] },
       ],
     };
 
-    const subscribeHostTopics = () => {
-      if (!this.client || !this.roomCode) return;
-      this.client.subscribe(this.topicToHost(), { qos: 0 });
-    };
-
-    subscribeHostTopics();
-    this.client.on('connect', () => {
-      // Silently re-subscribe after mobile app-switch / sleep!
-      subscribeHostTopics();
-      if (this.lobby) this.broadcastLobby();
-    });
-
-    this.client.on('message', (_topic, payloadBuf) => {
-      let msg;
-      try {
-        msg = JSON.parse(payloadBuf.toString());
-      } catch {
-        return;
-      }
-      if (!msg || typeof msg !== 'object') return;
-      this.handleGuestMessage(msg);
-    });
-
-    this.client.on('error', () => {
-      // Non-fatal: mqtt.js auto-reconnects silently without killing the room!
-    });
-
-    // Gentle guest timeout monitor (45s without ping -> guest disconnected)
-    this.heartbeatTimer = setInterval(() => {
-      if (this.role !== 'host' || !this.lobby) return;
-      const now = Date.now();
-      for (const seatObj of this.lobby.seats) {
-        if (!seatObj.isBot && seatObj.peerId && seatObj.peerId !== 'HOST') {
-          const lastSeen = this.guestHeartbeats.get(seatObj.peerId) || now;
-          if (now - lastSeen > 45000) {
-            this.removeGuestById(seatObj.peerId);
-          }
-        }
-      }
-    }, 10000);
+    this.attachUnifiedClientHandlers();
+    this.client.subscribe(this.topicToHost(), { qos: 0 });
+    this.startHostTimers();
 
     this.onStatus(`Стая ${this.roomCode} е готова! Изпрати линка на приятели.`);
     this.broadcastLobby();
@@ -300,7 +468,9 @@ export class MultiplayerManager {
     const leftName = seatObj.name;
     const botName = DEFAULT_BOT_NAMES[seatObj.seat];
     seatObj.isBot = true;
+    seatObj.isHost = false;
     seatObj.peerId = null;
+    seatObj.ready = false;
     seatObj.name = botName;
     seatObj.avatar = DEFAULT_BOT_AVATARS[seatObj.seat];
     this.broadcastLobby();
@@ -310,7 +480,7 @@ export class MultiplayerManager {
   handleGuestMessage(msg) {
     if (!this.lobby) return;
     const guestId = msg.from;
-    if (!guestId) return;
+    if (!guestId || guestId === this.clientId) return;
 
     this.guestHeartbeats.set(guestId, Date.now());
 
@@ -360,6 +530,8 @@ export class MultiplayerManager {
 
       const guestName = (msg.name || 'Гост').trim().slice(0, 18);
       freeSeat.isBot = false;
+      freeSeat.isHost = false;
+      freeSeat.ready = false;
       freeSeat.peerId = guestId;
       freeSeat.name = guestName;
       freeSeat.avatar = msg.avatar || { ...DEFAULT_USER_AVATAR };
@@ -389,6 +561,17 @@ export class MultiplayerManager {
 
     if (msg.type === 'switch_seat' && !this.lobby.started) {
       this.switchSeat(senderSeatObj.seat, msg.targetSeat);
+      return;
+    }
+
+    if (msg.type === 'lobby_ready' && !this.lobby.started) {
+      senderSeatObj.ready = Boolean(msg.ready);
+      this.broadcastLobby();
+      return;
+    }
+
+    if (msg.type === 'return_to_lobby') {
+      this.executeReturnToLobby(senderSeatObj.name);
       return;
     }
 
@@ -448,6 +631,126 @@ export class MultiplayerManager {
     }
   }
 
+  handleHostBroadcastMessage(msg) {
+    this.lastHostSeen = Date.now();
+
+    if (msg.type === 'host_ping') {
+      return;
+    }
+
+    if (msg.type === 'host_transfer') {
+      this.lobby = msg.lobby;
+      if (msg.newHostId === this.clientId) {
+        this.promoteSelfToHost(
+          msg.lobby,
+          msg.newHostSeat,
+          msg.engineState || null,
+          msg.oldHostSeat,
+          msg.oldHostName
+        );
+      } else {
+        const newHostObj = msg.lobby?.seats?.[msg.newHostSeat];
+        this.onLobbyUpdate(this.lobby, this.mySeat);
+        if (newHostObj) {
+          this.onStatus(`👑 ${newHostObj.name} стана новият домакин на стаята.`);
+        }
+      }
+      return;
+    }
+
+    if (msg.type === 'return_to_lobby') {
+      this.lobby = msg.lobby;
+      this.onReturnToLobby({
+        lobby: this.lobby,
+        mySeat: this.mySeat,
+        byName: msg.byName || '',
+      });
+      return;
+    }
+
+    if (msg.type === 'rejected') {
+      this._guestJoinSettler?.reject(msg.reason || 'Достъпът отказан.');
+    } else if (msg.type === 'joined') {
+      this.mySeat = msg.seat;
+      this.lobby = msg.lobby;
+      this._guestJoinSettler?.resolve();
+    } else if (msg.type === 'seat_assigned') {
+      this.mySeat = msg.seat;
+    } else if (msg.type === 'lobby') {
+      this.lobby = msg.lobby;
+      this.onLobbyUpdate(this.lobby, this.mySeat);
+    } else if (msg.type === 'game_view') {
+      this.onGameView(msg.view);
+    } else if (msg.type === 'game_event') {
+      this.onGameEvent(msg.event);
+    } else if (msg.type === 'chat') {
+      this.onChat(msg.payload);
+    } else if (msg.type === 'leaderboard_sync' && Array.isArray(msg.records)) {
+      this.onLeaderboardSync(msg.records);
+    } else if (msg.type === 'drink_event' && msg.payload) {
+      this.onDrinkEvent(msg.payload);
+    } else if (msg.type === 'smoke_event' && msg.payload) {
+      this.onSmokeEvent(msg.payload);
+    } else if (msg.type === 'banter' && msg.payload) {
+      this.onBanter(msg.payload);
+    } else if (msg.type === 'slipper_throw' && msg.payload) {
+      this.onSlipperThrow(msg.payload);
+    }
+  }
+
+  setLobbyReady(isReady) {
+    if (!this.lobby || this.lobby.started) return;
+    if (this.role === 'host') {
+      const me = this.lobby.seats[this.mySeat];
+      if (me) {
+        me.ready = Boolean(isReady);
+        this.broadcastLobby();
+      }
+    } else if (this.role === 'guest') {
+      this.publishJson(this.topicToHost(), {
+        type: 'lobby_ready',
+        from: this.clientId,
+        ready: Boolean(isReady),
+      });
+    }
+  }
+
+  toggleLobbyReady() {
+    if (!this.lobby || this.lobby.started) return;
+    const me = this.lobby.seats[this.mySeat];
+    this.setLobbyReady(!me?.ready);
+  }
+
+  requestReturnToLobby() {
+    if (this.role === 'host') {
+      this.executeReturnToLobby(this.myName);
+    } else if (this.role === 'guest') {
+      this.publishJson(this.topicToHost(), {
+        type: 'return_to_lobby',
+        from: this.clientId,
+      });
+    }
+  }
+
+  executeReturnToLobby(byName = '') {
+    if (this.role !== 'host' || !this.lobby) return;
+    this.lobby.started = false;
+    this.lastEngine = null;
+    for (const s of this.lobby.seats) {
+      s.ready = false;
+    }
+    this.publishJson(this.topicBroadcast(), {
+      type: 'return_to_lobby',
+      lobby: this.lobby,
+      byName,
+    });
+    this.onReturnToLobby({
+      lobby: this.lobby,
+      mySeat: this.mySeat,
+      byName,
+    });
+  }
+
   switchSeat(fromSeat, targetSeat) {
     if (this.role === 'guest') {
       this.publishJson(this.topicToHost(), {
@@ -467,12 +770,14 @@ export class MultiplayerManager {
     dst.name = src.name;
     dst.isBot = false;
     dst.isHost = src.isHost;
+    dst.ready = Boolean(src.ready);
     dst.peerId = src.peerId;
     dst.avatar = src.avatar;
 
     src.name = DEFAULT_BOT_NAMES[fromSeat];
     src.isBot = true;
     src.isHost = false;
+    src.ready = false;
     src.peerId = null;
     src.avatar = DEFAULT_BOT_AVATARS[fromSeat];
 
@@ -480,7 +785,7 @@ export class MultiplayerManager {
       this.mySeat = targetSeat;
     }
 
-    if (dst.peerId && dst.peerId !== 'HOST') {
+    if (dst.peerId && dst.peerId !== this.clientId) {
       this.publishJson(this.topicPrivate(dst.peerId), {
         type: 'seat_assigned',
         seat: targetSeat,
@@ -508,7 +813,7 @@ export class MultiplayerManager {
     this.lastEngine = engine;
     this.onGameView(engine.getPlayerView(this.mySeat));
     for (const seatObj of this.lobby.seats) {
-      if (!seatObj.isBot && seatObj.peerId && seatObj.peerId !== 'HOST') {
+      if (!seatObj.isBot && seatObj.peerId && seatObj.peerId !== this.clientId) {
         this.publishJson(this.topicPrivate(seatObj.peerId), {
           type: 'game_view',
           view: engine.getPlayerView(seatObj.seat),
@@ -695,6 +1000,7 @@ export class MultiplayerManager {
     }
 
     this.client = client;
+    this.attachUnifiedClientHandlers();
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -708,16 +1014,6 @@ export class MultiplayerManager {
         });
       };
 
-      const subscribeGuestTopics = () => {
-        if (!this.client || !this.roomCode) return;
-        this.client.subscribe([this.topicBroadcast(), this.topicPrivate(this.clientId)], { qos: 0 }, () => {
-          sendJoin();
-        });
-      };
-
-      subscribeGuestTopics();
-
-      // Re-send join once after 2.5s if host was briefly waking from mobile background
       const retryJoin = setTimeout(() => {
         if (!settled && this.client && this.client.connected) {
           sendJoin();
@@ -728,6 +1024,7 @@ export class MultiplayerManager {
         if (!settled) {
           settled = true;
           clearTimeout(retryJoin);
+          this._guestJoinSettler = null;
           this.destroy();
           const msg = `Стая ${cleanCode} не отговаря. Провери кода или дали домакинът е в стаята.`;
           this.onError(msg);
@@ -735,74 +1032,37 @@ export class MultiplayerManager {
         }
       }, 10000);
 
-      this.client.on('connect', () => {
-        subscribeGuestTopics();
-      });
-
-      this.client.on('message', (_topic, payloadBuf) => {
-        let msg;
-        try {
-          msg = JSON.parse(payloadBuf.toString());
-        } catch {
-          return;
-        }
-        if (!msg || typeof msg !== 'object') return;
-
-        if (msg.type === 'rejected') {
-          if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            clearTimeout(retryJoin);
-            this.destroy();
-            this.onError(msg.reason || 'Достъпът отказан.');
-            reject(new Error(msg.reason));
-          }
-        } else if (msg.type === 'joined') {
-          this.mySeat = msg.seat;
-          this.lobby = msg.lobby;
-          if (!settled) {
-            settled = true;
-            clearTimeout(timeout);
-            clearTimeout(retryJoin);
-            this.onStatus(`Свързан в стая ${cleanCode}!`);
-            this.onLobbyUpdate(this.lobby, this.mySeat);
-
-            // Periodic heartbeat so host knows we're alive
-            this.heartbeatTimer = setInterval(() => {
-              if (this.role === 'guest') {
-                this.publishJson(this.topicToHost(), { type: 'ping', from: this.clientId });
-              }
-            }, 12000);
-
-            resolve({ seat: this.mySeat, roomCode: cleanCode });
-          }
-        } else if (msg.type === 'seat_assigned') {
-          this.mySeat = msg.seat;
-        } else if (msg.type === 'lobby') {
-          this.lobby = msg.lobby;
+      this._guestJoinSettler = {
+        resolve: () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          clearTimeout(retryJoin);
+          this._guestJoinSettler = null;
+          this.onStatus(`Свързан в стая ${cleanCode}!`);
           this.onLobbyUpdate(this.lobby, this.mySeat);
-        } else if (msg.type === 'game_view') {
-          this.onGameView(msg.view);
-        } else if (msg.type === 'game_event') {
-          this.onGameEvent(msg.event);
-        } else if (msg.type === 'chat') {
-          this.onChat(msg.payload);
-        } else if (msg.type === 'leaderboard_sync' && Array.isArray(msg.records)) {
-          this.onLeaderboardSync(msg.records);
-        } else if (msg.type === 'drink_event' && msg.payload) {
-          this.onDrinkEvent(msg.payload);
-        } else if (msg.type === 'smoke_event' && msg.payload) {
-          this.onSmokeEvent(msg.payload);
-        } else if (msg.type === 'banter' && msg.payload) {
-          this.onBanter(msg.payload);
-        } else if (msg.type === 'slipper_throw' && msg.payload) {
-          this.onSlipperThrow(msg.payload);
-        }
-      });
+          this.startGuestTimers();
+          resolve({ seat: this.mySeat, roomCode: cleanCode });
+        },
+        reject: (reason) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          clearTimeout(retryJoin);
+          this._guestJoinSettler = null;
+          this.destroy();
+          this.onError(reason);
+          reject(new Error(reason));
+        },
+      };
 
-      this.client.on('error', () => {
-        // Non-fatal auto-reconnect
-      });
+      this.client.subscribe(
+        [this.topicBroadcast(), this.topicPrivate(this.clientId)],
+        { qos: 0 },
+        () => {
+          sendJoin();
+        }
+      );
     });
   }
 }

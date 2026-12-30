@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=6';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=6';
-import { BeloteEngine } from './engine.js?v=6';
-import { MultiplayerManager } from './network.js?v=6';
-import { sound } from './sound.js?v=6';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=6';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=6';
+} from './constants.js?v=7';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=7';
+import { BeloteEngine } from './engine.js?v=7';
+import { MultiplayerManager } from './network.js?v=7';
+import { sound } from './sound.js?v=7';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=7';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=7';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=6';
+} from './storage.js?v=7';
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,7 +89,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=6');
+    const mod = await import('./scene3d.js?v=7');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
@@ -154,6 +154,9 @@ const net = new MultiplayerManager({
     appState.currentView = view;
     showScreen('game');
     ensureScene3D();
+    if (appState.mode === 'online_host' || appState.mode === 'online_guest') {
+      $('btn-chat-toggle').classList.remove('hidden');
+    }
     if (wasInMenu && appState.mode === 'online_guest') {
       initTableDrinks();
     }
@@ -165,6 +168,7 @@ const net = new MultiplayerManager({
   onChat: (payload) => {
     appendChatMessage(payload);
     if (!payload.system && $('chat-drawer').classList.contains('hidden')) {
+      $('chat-unread-dot')?.classList.remove('hidden');
       showToast(`💬 ${payload.name}: ${payload.text}`);
     }
   },
@@ -184,6 +188,23 @@ const net = new MultiplayerManager({
       engine.setSeatAsBot(seat, botName);
       net.broadcastGameState(engine);
     }
+  },
+  onHostPromoted: ({ lobby, mySeat, engineState, oldHostName }) => {
+    appState.lobby = lobby;
+    appState.myLobbySeat = mySeat;
+    if (appState.mode === 'online_guest') {
+      appState.mode = 'online_host';
+    }
+    showToast(`👑 ${oldHostName || 'Домакинът'} излезе — ти пое стаята!`);
+    if (engineState && lobby?.started) {
+      createEngineForMode(true);
+      engine.restoreState(engineState);
+    } else {
+      renderLobby();
+    }
+  },
+  onReturnToLobby: ({ lobby, mySeat, byName }) => {
+    returnToOnlineRoomLobby(lobby, mySeat, byName);
   },
   onLeaderboardSync: (incomingRecords) => {
     mergeOnlineMatchRecords(incomingRecords);
@@ -1305,10 +1326,12 @@ function renderGameView(view) {
     $('contract-text').textContent = `${CONTRACT_LABELS_BG[view.contract]} (${bidderName})`;
     const multEl = $('contract-mult');
     if (view.multiplier === 4) {
-      multEl.textContent = '×4 РЕКОНТРА';
+      multEl.textContent = '×4';
+      multEl.title = 'Реконтра ×4';
       multEl.classList.remove('hidden');
     } else if (view.multiplier === 2) {
-      multEl.textContent = '×2 КОНТРА';
+      multEl.textContent = '×2';
+      multEl.title = 'Контра ×2';
       multEl.classList.remove('hidden');
     } else {
       multEl.classList.add('hidden');
@@ -1511,6 +1534,8 @@ function renderGameView(view) {
       ? `Готов ✓ (${readyCount}/${totalHumans}) — чакаме...`
       : `Готов за нова игра (${readyCount}/${totalHumans})`;
 
+  const isOnline = appState.mode === 'online_host' || appState.mode === 'online_guest';
+
   if (view.phase === 'roundSummary') {
     if (scene3d) {
       roundModal.classList.add('hidden');
@@ -1534,10 +1559,12 @@ function renderGameView(view) {
       $('nb-matchover-actions').classList.remove('hidden');
       $('btn-nb-rematch').disabled = iAmReady;
       $('btn-nb-rematch').textContent = readyRematchLabel;
+      $('btn-nb-lobby').classList.toggle('hidden', !isOnline);
     } else {
       renderRoundModal(view);
       $('btn-rematch').disabled = iAmReady;
       $('btn-rematch').textContent = readyRematchLabel;
+      $('btn-back-lobby').classList.toggle('hidden', !isOnline);
       roundModal.classList.remove('hidden');
       nbBar.classList.add('hidden');
     }
@@ -1626,16 +1653,10 @@ function renderRoundModal(view) {
     ${noEndValatNote}
   `;
 
-  const canAdvance = appState.mode !== 'online_guest';
+  const isOnline = appState.mode === 'online_host' || appState.mode === 'online_guest';
   $('btn-next-round').classList.toggle('hidden', isMatchOver);
-  $('btn-next-round').disabled = !canAdvance;
-  $('btn-next-round').textContent = canAdvance
-    ? 'Следващо раздаване'
-    : 'Изчакваме домакина за следващо раздаване...';
-
   $('btn-rematch').classList.toggle('hidden', !isMatchOver);
-  $('btn-rematch').disabled = !canAdvance;
-  $('btn-rematch').textContent = canAdvance ? 'Нова игра' : 'Изчакваме домакина...';
+  $('btn-back-lobby').classList.toggle('hidden', !isMatchOver || !isOnline);
   $('btn-back-menu').classList.toggle('hidden', !isMatchOver);
 }
 
@@ -1652,6 +1673,37 @@ function renderLobby() {
   $('lobby-host-controls').classList.toggle('hidden', !isHost);
   $('lobby-guest-wait').classList.toggle('hidden', isHost);
 
+  const mySeatObj = lobby.seats[appState.myLobbySeat];
+  const iAmReady = Boolean(mySeatObj?.ready);
+  const readyBtn = $('btn-lobby-ready');
+  if (readyBtn) {
+    readyBtn.textContent = iAmReady ? '✓ Готов съм (Отмени)' : 'Готов съм';
+    readyBtn.classList.toggle('is-ready', iAmReady);
+  }
+
+  const humans = lobby.seats.filter((s) => !s.isBot);
+  const otherHumans = humans.filter((s) => s.seat !== appState.myLobbySeat);
+  const readyCount = humans.filter((s) => s.ready).length;
+  const allOthersReady = otherHumans.every((s) => s.ready);
+
+  if (isHost) {
+    const startBtn = $('btn-start-online');
+    if (otherHumans.length === 0) {
+      startBtn.disabled = false;
+      startBtn.textContent = 'Започни играта';
+    } else if (allOthersReady) {
+      startBtn.disabled = false;
+      startBtn.textContent = 'Започни играта (Всички готови ✓)';
+    } else {
+      startBtn.disabled = true;
+      startBtn.textContent = `Чакаме готови (${readyCount}/${humans.length})`;
+    }
+  } else {
+    $('lobby-guest-wait').textContent = iAmReady
+      ? `Готов си (${readyCount}/${humans.length}) — чакаме домакинът да пусне играта...`
+      : 'Натисни „Готов съм“, за да знае домакинът кога да пусне играта.';
+  }
+
   for (let seat = 0; seat < 4; seat++) {
     const s = lobby.seats[seat];
     const el = $(`lobby-seat-${seat}`);
@@ -1660,12 +1712,17 @@ function renderLobby() {
     el.className = 'lobby-seat';
     if (s.isBot) el.classList.add('is-bot');
     if (seat === appState.myLobbySeat) el.classList.add('is-me');
+    if (!s.isBot && s.ready) el.classList.add('is-ready');
 
     const icon = s.isBot ? '○' : s.isHost ? '👑' : '🧑';
-    const roleTag = s.isBot ? 'Свободно (кликни)' : seat === appState.myLobbySeat ? 'Ти' : 'Играч';
+    const rightTag = s.isBot
+      ? '<small>Свободно (кликни)</small>'
+      : s.ready
+      ? '<span class="ready-pill ok">✓ Готов</span>'
+      : '<span class="ready-pill wait">Чака...</span>';
     el.innerHTML = `
-      <span>${icon} <strong>${s.name}</strong> <small>(${SEAT_NAMES_BG[seat]})</small></span>
-      <small>${roleTag}</small>
+      <span>${icon} <strong>${escapeHtml(s.name)}</strong> <small>(${SEAT_NAMES_BG[seat]})</small></span>
+      ${rightTag}
     `;
     el.onclick = () => {
       if (s.isBot) {
@@ -2060,7 +2117,10 @@ function initUI() {
     setMenuStatus('');
   });
 
-  // Start Online Match
+  // Lobby Ready toggle & Start Online Match
+  $('btn-lobby-ready').addEventListener('click', () => {
+    net.toggleLobbyReady();
+  });
   $('btn-start-online').addEventListener('click', startOnlineMatch);
 
   // Join Online Room
@@ -2099,12 +2159,21 @@ function initUI() {
   $('btn-nb-rematch').addEventListener('click', () => {
     dispatchPlayerAction({ type: 'rematch' });
   });
+  $('btn-back-lobby').addEventListener('click', () => {
+    net.requestReturnToLobby();
+  });
+  $('btn-nb-lobby').addEventListener('click', () => {
+    net.requestReturnToLobby();
+  });
   $('btn-back-menu').addEventListener('click', exitToMenu);
   $('btn-nb-menu').addEventListener('click', exitToMenu);
 
   // Top HUD buttons
   $('btn-scoresheet').addEventListener('click', openScoresheet);
-  $('btn-last-trick').addEventListener('click', openLastTrick);
+  $('btn-last-trick').addEventListener('click', () => {
+    $('more-menu-popover').classList.add('hidden');
+    openLastTrick();
+  });
   $('btn-leaderboard-game').addEventListener('click', () => {
     $('more-menu-popover').classList.add('hidden');
     openLeaderboard(appState.mode === 'solo' ? 'solo' : 'online');
@@ -2129,10 +2198,16 @@ function initUI() {
     }
   });
 
-  // Chat controls
+  // Chat controls (top bar icon button)
   $('btn-chat-toggle').addEventListener('click', () => {
     $('more-menu-popover').classList.add('hidden');
-    $('chat-drawer').classList.toggle('hidden');
+    const drawer = $('chat-drawer');
+    drawer.classList.toggle('hidden');
+    if (!drawer.classList.contains('hidden')) {
+      $('chat-unread-dot')?.classList.add('hidden');
+      const list = $('chat-messages');
+      if (list) list.scrollTop = list.scrollHeight;
+    }
   });
   $('btn-chat-close').addEventListener('click', () => {
     $('chat-drawer').classList.add('hidden');
@@ -2170,6 +2245,45 @@ function initUI() {
     $('join-code-input').value = inviteRoom.toUpperCase();
     switchTab('join');
     setMenuStatus(`Покана за стая ${inviteRoom.toUpperCase()}! Въведи името си и натисни „Влез в стаята“.`, 'ok');
+  }
+}
+
+function returnToOnlineRoomLobby(lobby, mySeat, byName = '') {
+  if (engine) {
+    engine.clearTimers();
+    engine = null;
+  }
+  appState.currentView = null;
+  appState.lobby = lobby;
+  appState.myLobbySeat = mySeat;
+  appState.mode = net.role === 'host' ? 'online_host' : 'online_guest';
+  appState.drunkLevel = 0;
+  appState.drunkDialogueFired = false;
+  appState.highLevel = 0;
+  appState.highDialogueFired = false;
+  appState.recentSipTimes = [];
+  appState.recentPuffTimes = [];
+  appState.smokeStartedAt = 0;
+  appState.fastSmokeCommentFired = false;
+  if (scene3d) scene3d.resetCamera();
+  applyDrunkVisuals();
+  $('banter-popover').classList.add('hidden');
+  $('more-menu-popover').classList.add('hidden');
+  $('notebook-continue-bar').classList.add('hidden');
+  $('table-felt').classList.remove('notebook-focus-mode');
+  $('center-callout').classList.add('hidden');
+  $('fifth-guy-bubble').classList.add('hidden');
+  for (let rel = 0; rel < 4; rel++) {
+    $(`banter-bubble-rel-${rel}`)?.classList.add('hidden');
+  }
+  $('modal-round').classList.add('hidden');
+  $('chat-drawer').classList.add('hidden');
+  $('chat-unread-dot')?.classList.add('hidden');
+  showScreen('menu');
+  switchTab('host');
+  renderLobby();
+  if (byName) {
+    showToast(`🔄 ${byName} върна стаята — сменете отборите и натиснете „Готов съм“!`);
   }
 }
 
@@ -2219,6 +2333,8 @@ function exitToMenu() {
   $('host-create-box').classList.remove('hidden');
   $('modal-round').classList.add('hidden');
   $('chat-drawer').classList.add('hidden');
+  $('chat-unread-dot')?.classList.add('hidden');
+  $('btn-chat-toggle').classList.add('hidden');
   refreshResumeButton();
   showScreen('menu');
 }

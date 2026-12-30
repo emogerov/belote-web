@@ -611,8 +611,12 @@ input[type="text"]:focus {
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
+  max-width: 210px;
+}
+#contract-text {
+  overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 170px;
+  min-width: 0;
 }
 .mult-badge {
   background: #1c1e22;
@@ -621,6 +625,7 @@ input[type="text"]:focus {
   padding: 1px 5px;
   border-radius: 5px;
   font-weight: 800;
+  flex-shrink: 0;
 }
 
 .status-banner {
@@ -633,6 +638,7 @@ input[type="text"]:focus {
 }
 
 .icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -644,6 +650,17 @@ input[type="text"]:focus {
   border-radius: 10px;
   cursor: pointer;
   flex-shrink: 0;
+}
+.chat-unread-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 1.5px solid #24150c;
+  pointer-events: none;
 }
 .icon-btn:hover:not(:disabled) {
   background: rgba(246, 241, 230, 0.22);
@@ -683,8 +700,12 @@ input[type="text"]:focus {
   font-weight: 700;
   cursor: pointer;
 }
-.menu-item-btn:hover {
+.menu-item-btn:hover:not(:disabled) {
   background: var(--paper-alt);
+}
+.menu-item-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .menu-item-btn.danger {
   color: var(--crimson);
@@ -1514,9 +1535,50 @@ input[type="text"]:focus {
   gap: 8px;
 }
 .nb-matchover-actions {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
+}
+.nb-matchover-subrow {
+  display: flex;
+  gap: 8px;
+}
+.nb-matchover-subrow .btn {
+  flex: 1;
+}
+
+/* Lobby Ready button & seat ready badges */
+.lobby-ready-row {
+  margin: 10px 0 6px;
+}
+.lobby-ready-row .btn {
+  width: 100%;
+}
+#btn-lobby-ready.is-ready {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #22c55e;
+}
+.lobby-seat.is-ready {
+  border-color: #22c55e;
+  background: #f0fdf4;
+}
+.ready-pill {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.ready-pill.ok {
+  background: #dcfce7;
+  color: #166534;
+  border: 1px solid #86efac;
+}
+.ready-pill.wait {
+  background: var(--paper-alt);
+  color: var(--ink-muted);
+  border: 1px solid var(--paper-border);
 }
 
 /* Hide clutter during Notebook Zoom so the handwritten notebook shines cleanly! */
@@ -1827,9 +1889,13 @@ input[type="text"]:focus {
     padding: calc(4px + env(safe-area-inset-top)) 8px 4px;
   }
   .contract-pill {
-    max-width: 176px;
-    font-size: 0.74rem;
+    max-width: calc(100vw - 224px);
+    font-size: 0.72rem;
     padding: 4px 8px;
+  }
+  .icon-btn {
+    width: 34px;
+    height: 34px;
   }
   .table-felt {
     padding: 4px 6px calc(6px + env(safe-area-inset-bottom));
