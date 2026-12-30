@@ -119,21 +119,38 @@ export class MultiplayerManager {
     this.lastHostSeen = 0;
     this._guestJoinSettler = null;
 
-    // Mobile visibility resume helper
+    // Mobile visibility resume helper: reconnect & request fresh state/reclaim on wake-up!
     this.handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        if (this.client && !this.client.connected && this.role !== 'offline') {
-          try {
-            this.client.reconnect();
-          } catch {}
+        if (this.client && this.role !== 'offline' && this.roomCode) {
+          if (!this.client.connected) {
+            try {
+              this.client.reconnect();
+            } catch {}
+          } else if (this.role === 'guest') {
+            this.publishJson(this.topicToHost(), {
+              type: 'ping',
+              from: this.clientId,
+              playerToken: this.playerToken,
+              name: this.myName,
+              avatar: this.myAvatar,
+              needSync: true,
+            });
+          } else if (this.role === 'host') {
+            this.broadcastLobby();
+            if (this.lastEngine && this.lobby?.started) {
+              this.broadcastGameState(this.lastEngine);
+            }
+          }
         }
       }
     };
-    // Cleanly release seat / hand over Host when closing PC tab or leaving page!
-    this.handlePageUnload = () => {
-      if (this.role !== 'offline') {
-        this.destroy();
-      }
+    // Only auto-release seat on tab close while in the LOBBY (never kill an active match on mobile app-switch!)
+    this.handlePageUnload = (e) => {
+      if (this.role === 'offline') return;
+      if (e && e.persisted) return; // Mobile bfcache / background switch -> keep connection alive!
+      if (this.lobby?.started) return; // Active match -> never kick on mobile backgrounding!
+      this.destroy();
     };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibility);
@@ -339,6 +356,19 @@ export class MultiplayerManager {
       subscribeCurrentTopics();
       if (this.role === 'host' && this.lobby) {
         this.broadcastLobby();
+        if (this.lastEngine && this.lobby.started) {
+          this.broadcastGameState(this.lastEngine);
+        }
+      } else if (this.role === 'guest' && this.roomCode && this.lobby) {
+        // After mobile reconnect, immediately ask Host for fresh state (or auto-reclaim seat!)
+        this.publishJson(this.topicToHost(), {
+          type: 'ping',
+          from: this.clientId,
+          playerToken: this.playerToken,
+          name: this.myName,
+          avatar: this.myAvatar,
+          needSync: true,
+        });
       }
     });
 
@@ -365,14 +395,15 @@ export class MultiplayerManager {
   startHostTimers() {
     this.clearTimers();
 
-    // Monitor guest & spectator heartbeats (45s silence -> clean disconnect)
+    // Monitor guest & spectator heartbeats (90s in active match so quick calls/Viber never kick; 45s in lobby)
     this.heartbeatTimer = setInterval(() => {
       if (this.role !== 'host' || !this.lobby) return;
       const now = Date.now();
+      const timeoutMs = this.lobby.started ? 90000 : 45000;
       for (const seatObj of this.lobby.seats) {
         if (!seatObj.isBot && seatObj.peerId && seatObj.peerId !== this.clientId) {
           const lastSeen = this.guestHeartbeats.get(seatObj.peerId) || now;
-          if (now - lastSeen > 45000) {
+          if (now - lastSeen > timeoutMs) {
             this.removeGuestById(seatObj.peerId);
           }
         }
@@ -380,14 +411,14 @@ export class MultiplayerManager {
       for (const spec of [...(this.lobby.spectators || [])]) {
         if (spec.peerId && spec.peerId !== this.clientId) {
           const lastSeen = this.guestHeartbeats.get(spec.peerId) || now;
-          if (now - lastSeen > 45000) {
+          if (now - lastSeen > timeoutMs) {
             this.removeGuestById(spec.peerId);
           }
         }
       }
     }, 10000);
 
-    // Periodic host heartbeat so guests can detect abrupt crashes and auto-promote!
+    // Periodic host heartbeat so guests in the lobby can detect closed host tabs and auto-promote!
     this.hostPingTimer = setInterval(() => {
       if (this.role === 'host' && this.lobby) {
         this.publishJson(this.topicBroadcast(), { type: 'host_ping', ts: Date.now() });
@@ -399,12 +430,12 @@ export class MultiplayerManager {
     this.clearTimers();
     this.lastHostSeen = Date.now();
 
-    // Periodic ping to host + silent host crash failover detection (18s)
+    // Periodic ping to host + silent host crash failover ONLY in lobby (never split-brain mid-match!)
     this.heartbeatTimer = setInterval(() => {
       if (this.role !== 'guest') return;
       this.publishJson(this.topicToHost(), { type: 'ping', from: this.clientId });
 
-      if (this.lobby && Date.now() - this.lastHostSeen > 18000) {
+      if (this.lobby && !this.lobby.started && Date.now() - this.lastHostSeen > 20000) {
         const oldHostSeatObj = this.lobby.seats.find((s) => s.isHost);
         const oldHostSpecObj = (this.lobby.spectators || []).find((sp) => sp.isHost);
         const oldSeat = oldHostSeatObj ? oldHostSeatObj.seat : -1;
@@ -417,6 +448,7 @@ export class MultiplayerManager {
             oldHostSeatObj.isBot = true;
             oldHostSeatObj.isHost = false;
             oldHostSeatObj.peerId = null;
+            oldHostSeatObj.playerToken = null;
             oldHostSeatObj.ready = false;
             oldHostSeatObj.name = DEFAULT_BOT_NAMES[oldSeat];
             oldHostSeatObj.avatar = DEFAULT_BOT_AVATARS[oldSeat];
@@ -602,6 +634,32 @@ export class MultiplayerManager {
     this.guestHeartbeats.set(guestId, Date.now());
 
     if (msg.type === 'ping') {
+      if (msg.needSync) {
+        // Mobile guest woke up from background -> resync their live view (or auto-reclaim their disconnected seat!)
+        const participant = this.findParticipantByPeerId(guestId);
+        if (participant) {
+          if (this.lastEngine && this.lobby.started) {
+            this.publishJson(this.topicPrivate(guestId), {
+              type: 'game_view',
+              view: participant.isSpectator
+                ? this.lastEngine.getSpectatorView()
+                : this.lastEngine.getPlayerView(participant.seat),
+            });
+          } else {
+            this.publishJson(this.topicPrivate(guestId), { type: 'lobby', lobby: this.lobby });
+          }
+        } else if (this.lobby.started && this.disconnectedSeats.size > 0) {
+          // Player was asleep past 90s timeout & bot stepped in -> silently reclaim their seat on wake!
+          this.handleGuestMessage({
+            type: 'join',
+            from: guestId,
+            playerToken: msg.playerToken,
+            name: msg.name,
+            avatar: msg.avatar,
+            asSpectator: false,
+          });
+        }
+      }
       return;
     }
 

@@ -490,3 +490,74 @@ test('Multiplayer (MQTT): Safe mid-game rejoin (reclaims own disconnected seat, 
   dobrinReloaded.destroy();
   delete globalThis.window;
 });
+
+test('Multiplayer (MQTT): Mobile backgrounding (pagehide) does NOT kick active player & wake-up needSync auto-reclaims seat', async () => {
+  const { BeloteEngine } = await import('../src/engine.js');
+  globalThis.window = {
+    mqtt: createMockMqtt(),
+    location: { href: 'https://emogerov.github.io/belote-web/' },
+  };
+
+  let eng = null;
+  let guestWakeView = null;
+
+  const host = new MultiplayerManager({
+    playerToken: 'tok_h_mob',
+    onGuestDisconnected: (seat, _leftName, botName) => {
+      if (eng) eng.setSeatAsBot(seat, botName);
+    },
+    onGuestRejoined: (seat, name, avatar, peerId) => {
+      if (eng) {
+        eng.setSeatAsHuman(seat, { name, peerId, avatar });
+        host.broadcastGameState(eng);
+      }
+    },
+  });
+  const guest = new MultiplayerManager({
+    playerToken: 'tok_g_mob',
+    onGameView: (v) => {
+      guestWakeView = v;
+    },
+  });
+
+  const { roomCode } = await host.createRoom('Емо');
+  await guest.joinRoom(roomCode, 'Добрин');
+  await new Promise((r) => setTimeout(r, 30));
+
+  eng = new BeloteEngine({ fastMode: true });
+  host.lobby.started = true;
+  guest.lobby.started = true;
+  eng.startMatch({ seats: host.lobby.seats });
+  host.broadcastGameState(eng);
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 1) Simulate iPhone Safari firing pagehide when switching to Viber during an active match!
+  guest.handlePageUnload({ persisted: false });
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(guest.role, 'guest', 'Mobile pagehide during active match must NOT destroy connection');
+  assert.equal(host.lobby.seats[1].isBot, false, 'Player seat must stay active');
+
+  // 2) Simulate guest sleeping >90s so Host temporarily replaced seat 1 with bot, then guest wakes up (needSync)!
+  host.removeGuestById(guest.clientId);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(host.lobby.seats[1].isBot, true);
+
+  guestWakeView = null;
+  guest.publishJson(guest.topicToHost(), {
+    type: 'ping',
+    from: guest.clientId,
+    playerToken: guest.playerToken,
+    name: guest.myName,
+    avatar: guest.myAvatar,
+    needSync: true,
+  });
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(host.lobby.seats[1].isBot, false, 'Waking guest should automatically reclaim seat 1');
+  assert.equal(eng.state.seats[1].isBot, false);
+  assert.ok(guestWakeView && !guestWakeView.isSpectator && guestWakeView.myHand.length >= 5);
+
+  guest.destroy();
+  host.destroy();
+  delete globalThis.window;
+});
