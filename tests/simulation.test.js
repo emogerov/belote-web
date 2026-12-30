@@ -81,3 +81,59 @@ test('Ready voting: next round starts only after all human players mark ready', 
   assert.equal(startedAfterSecond, true);
   assert.equal(engine.state.roundNumber, beforeRound + 1);
 });
+
+test('Bot takeover & recovery: mid-turn disconnect, matchOver ready cleanup, and mid-trickPause restoreState', () => {
+  const rng = mulberry32(7777);
+  const engine = new BeloteEngine({ fastMode: true, rng });
+  engine.startMatch({
+    seats: [
+      { name: 'Емо', isBot: false },
+      { name: 'Добрин', isBot: false },
+      { name: 'Иван', isBot: false },
+      { name: 'Мими', isBot: false },
+    ],
+  });
+
+  // 1) Current human disconnects on their turn -> bot takes over and completes the entire round cleanly!
+  const activeSeat = engine.state.currentSeat;
+  engine.setSeatAsBot(activeSeat, 'Бот-Заместник');
+  assert.equal(engine.state.seats[activeSeat].isBot, true);
+  assert.notEqual(engine.state.currentSeat, activeSeat, 'Bot should have played the disconnected seat turn');
+
+  // 2) Turn remaining humans into bots -> round finishes cleanly without stalling
+  for (let s = 0; s < 4; s++) {
+    if (!engine.state.seats[s].isBot) engine.setSeatAsBot(s, `Бот ${s}`);
+  }
+  assert.ok(
+    engine.state.phase === 'roundSummary' || engine.state.phase === 'matchOver',
+    `Expected end of round, got ${engine.state.phase}`
+  );
+
+  // 3) matchOver ready cleanup when another human disconnects
+  engine.state.seats[0].isBot = false;
+  engine.state.seats[1].isBot = false;
+  engine.state.phase = 'matchOver';
+  engine.state.readySeats = [0]; // Seat 0 already clicked rematch; waiting on seat 1
+  engine.setSeatAsBot(1, 'Бот 1'); // Seat 1 leaves -> rematch starts immediately for remaining human!
+  assert.equal(engine.state.phase, 'bidding');
+  assert.equal(engine.state.roundNumber, 1);
+
+  // 4) restoreState recovers seamlessly from mid-trickPause (e.g. if Host closed tab right after 4th card)
+  const snapshot = JSON.parse(JSON.stringify(engine.state));
+  snapshot.contract = 'all_trump';
+  snapshot.phase = 'trickPause';
+  snapshot.currentTrick = [
+    { seat: 0, card: { id: 'spades-A', suit: 'spades', rank: 'A' } },
+    { seat: 1, card: { id: 'spades-10', suit: 'spades', rank: '10' } },
+    { seat: 2, card: { id: 'spades-K', suit: 'spades', rank: 'K' } },
+    { seat: 3, card: { id: 'spades-Q', suit: 'spades', rank: 'Q' } },
+  ];
+  snapshot.trickWinnerPreview = 0;
+  snapshot.completedTricks = [];
+
+  const recovered = new BeloteEngine({ fastMode: true, rng: mulberry32(8888) });
+  recovered.restoreState(snapshot);
+  assert.equal(recovered.state.phase, 'playing', 'trickPause must auto-complete on restore');
+  assert.equal(recovered.state.completedTricks.length, 1);
+  assert.equal(recovered.state.currentSeat, 0);
+});

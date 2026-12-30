@@ -42,10 +42,19 @@ export class BeloteEngine {
     this.fastMode = Boolean(options.fastMode); // true for unit/simulation tests
 
     this.timers = [];
+    this.botTimer = null;
     this.state = null;
   }
 
+  clearBotTimer() {
+    if (this.botTimer !== null) {
+      clearTimeout(this.botTimer);
+      this.botTimer = null;
+    }
+  }
+
   clearTimers() {
+    this.clearBotTimer();
     for (const id of this.timers) {
       clearTimeout(id);
     }
@@ -165,15 +174,30 @@ export class BeloteEngine {
   }
 
   setSeatAsBot(seat, botName) {
-    if (!this.state || !this.state.seats[seat]) return;
-    this.state.seats[seat].isBot = true;
-    this.state.seats[seat].peerId = null;
-    if (botName) this.state.seats[seat].name = botName;
+    const s = this.state;
+    if (!s || !s.seats[seat]) return;
+    s.seats[seat].isBot = true;
+    s.seats[seat].peerId = null;
+    if (botName) s.seats[seat].name = botName;
+    if (typeof s.seats[seat].riskFactor !== 'number') {
+      s.seats[seat].riskFactor = DEFAULT_BOT_RISK[seat] ?? 0.5;
+    }
+    // Remove disconnected seat from readySeats so X/Y counts stay accurate
+    s.readySeats = (s.readySeats || []).filter((r) => r !== seat);
+
     // Check if remaining humans are already all ready!
-    if (this.state.phase === 'roundSummary' || this.state.phase === 'matchOver') {
-      const humanSeats = this.state.seats.filter((st) => !st.isBot).map((st) => st.seat);
-      if (humanSeats.length > 0 && humanSeats.every((hs) => this.state.readySeats.includes(hs))) {
-        if (this.state.phase === 'roundSummary') this.startNextRound();
+    if (s.phase === 'roundSummary' || s.phase === 'matchOver') {
+      const humanSeats = s.seats.filter((st) => !st.isBot).map((st) => st.seat);
+      if (humanSeats.length > 0 && humanSeats.every((hs) => s.readySeats.includes(hs))) {
+        if (s.phase === 'roundSummary') {
+          this.startNextRound();
+        } else {
+          this.startMatch({
+            seats: s.seats,
+            botDifficulty: s.botDifficulty,
+            noEndOnValat: s.noEndOnValat,
+          });
+        }
         return;
       }
     }
@@ -182,28 +206,87 @@ export class BeloteEngine {
   }
 
   setSeatAsHuman(seat, { name, peerId = null, avatar = null } = {}) {
-    if (!this.state || !this.state.seats[seat]) return false;
-    const st = this.state.seats[seat];
+    const s = this.state;
+    if (!s || !s.seats[seat]) return false;
+    const st = s.seats[seat];
     st.isBot = false;
     if (name) st.name = name;
     st.peerId = peerId;
     if (avatar) st.avatar = avatar;
-    // If it happens to be this seat's turn and a bot move was pending, cancel bot timer so human plays!
-    if (
-      (this.state.phase === 'bidding' || this.state.phase === 'playing') &&
-      this.state.currentSeat === seat
-    ) {
-      this.clearTimers();
+    // Cancel only a pending bot move for this seat (never cancel trickPause/redealPause timers!)
+    if ((s.phase === 'bidding' || s.phase === 'playing') && s.currentSeat === seat) {
+      this.clearBotTimer();
     }
     this.emitState();
     return true;
+  }
+
+  completeTrickPause() {
+    const s = this.state;
+    if (!s || s.phase !== 'trickPause') return;
+    const winner =
+      typeof s.trickWinnerPreview === 'number'
+        ? s.trickWinnerPreview
+        : s.currentTrick.length > 0
+        ? getTrickWinner(s.currentTrick, s.contract)
+        : s.currentSeat;
+    const finishedTrick = {
+      plays: s.currentTrick.map((p) => ({ seat: p.seat, card: { ...p.card } })),
+      winner,
+    };
+    if (s.completedTricks.length === 0 && s.declaredList.length > 0 && !s.declarationsResolved) {
+      s.declarationsResolved = resolveDeclarations(s.declaredList);
+    }
+    s.completedTricks.push(finishedTrick);
+    s.lastTrick = finishedTrick;
+    s.currentTrick = [];
+    s.trickWinnerPreview = null;
+    this.clearBubbles();
+    this.onEvent({ type: 'trick_collect', winner });
+
+    if (s.completedTricks.length === 8) {
+      this.finishRound();
+    } else {
+      s.phase = 'playing';
+      s.currentSeat = winner;
+      this.emitState();
+      this.maybeTriggerBot();
+    }
   }
 
   restoreState(snapshot) {
     if (!snapshot) return;
     this.clearTimers();
     this.state = JSON.parse(JSON.stringify(snapshot));
+    const s = this.state;
+    // Sanitize readySeats against bots after host migration
+    s.readySeats = (s.readySeats || []).filter((seatIdx) => s.seats[seatIdx] && !s.seats[seatIdx].isBot);
+
     this.emitState();
+
+    // Recover transient pause phases cleanly if host left mid-pause!
+    if (s.phase === 'trickPause') {
+      this.schedule(() => this.completeTrickPause(), this.fastMode ? 0 : 500);
+      return;
+    }
+    if (s.phase === 'redealPause') {
+      this.schedule(() => this.startNextRound(), this.fastMode ? 0 : 500);
+      return;
+    }
+    if (s.phase === 'roundSummary' || s.phase === 'matchOver') {
+      const humanSeats = s.seats.filter((st) => !st.isBot).map((st) => st.seat);
+      if (humanSeats.length > 0 && humanSeats.every((hs) => s.readySeats.includes(hs))) {
+        if (s.phase === 'roundSummary') this.startNextRound();
+        else {
+          this.startMatch({
+            seats: s.seats,
+            botDifficulty: s.botDifficulty,
+            noEndOnValat: s.noEndOnValat,
+          });
+        }
+        return;
+      }
+    }
     this.maybeTriggerBot();
   }
 
@@ -434,24 +517,7 @@ export class BeloteEngine {
       this.emitState();
 
       const pauseMs = this.fastMode ? 0 : 1150;
-      this.schedule(() => {
-        if (!this.state || this.state.phase !== 'trickPause') return;
-        s.completedTricks.push(finishedTrick);
-        s.lastTrick = finishedTrick;
-        s.currentTrick = [];
-        s.trickWinnerPreview = null;
-        this.clearBubbles();
-        this.onEvent({ type: 'trick_collect', winner });
-
-        if (s.completedTricks.length === 8) {
-          this.finishRound();
-        } else {
-          s.phase = 'playing';
-          s.currentSeat = winner;
-          this.emitState();
-          this.maybeTriggerBot();
-        }
-      }, pauseMs);
+      this.schedule(() => this.completeTrickPause(), pauseMs);
 
       return { ok: true };
     }
@@ -564,14 +630,12 @@ export class BeloteEngine {
     const seatInfo = s.seats[seat];
     if (!seatInfo || !seatInfo.isBot) return;
 
-    const delay = this.fastMode
-      ? 0
-      : s.phase === 'bidding'
-      ? 580 + Math.floor(this.rng() * 420)
-      : 620 + Math.floor(this.rng() * 480);
+    this.clearBotTimer();
 
-    this.schedule(() => {
+    const runBotTurn = () => {
+      this.botTimer = null;
       if (!this.state) return;
+      if (this.state.phase !== 'bidding' && this.state.phase !== 'playing') return;
       if (this.state.currentSeat !== seat) return;
       if (!this.state.seats[seat].isBot) return;
 
@@ -588,7 +652,19 @@ export class BeloteEngine {
           declareBelote: true,
         });
       }
-    }, delay);
+    };
+
+    if (this.fastMode) {
+      runBotTurn();
+      return;
+    }
+
+    const delay =
+      s.phase === 'bidding'
+        ? 580 + Math.floor(this.rng() * 420)
+        : 620 + Math.floor(this.rng() * 480);
+
+    this.botTimer = setTimeout(runBotTurn, delay);
   }
 
   /**
