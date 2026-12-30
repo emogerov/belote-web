@@ -668,16 +668,32 @@ input[type="text"]:focus {
   cursor: pointer;
   flex-shrink: 0;
 }
-.chat-unread-dot {
+.chat-unread-badge {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: #ef4444;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #fff;
   border: 1.5px solid #24150c;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 14px;
+  text-align: center;
   pointer-events: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.icon-btn.has-unread {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: rgba(220, 38, 38, 0.28);
+  animation: chatBtnPulse 1.8s ease-in-out infinite;
+}
+@keyframes chatBtnPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.35); }
+  50% { box-shadow: 0 0 0 5px rgba(250, 204, 21, 0); }
 }
 .icon-btn:hover:not(:disabled) {
   background: rgba(246, 241, 230, 0.22);
@@ -1913,6 +1929,53 @@ input[type="text"]:focus {
   padding: 22px 10px;
   color: var(--ink-muted);
   font-size: 0.88rem;
+}
+
+.chat-notif-stack {
+  position: fixed;
+  top: calc(54px + env(safe-area-inset-top));
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  z-index: 68;
+  pointer-events: none;
+  max-width: min(295px, calc(100vw - 24px));
+}
+.chat-notif-card {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(250, 246, 236, 0.97);
+  border: 1.5px solid var(--brass);
+  border-left: 4px solid var(--forest);
+  color: var(--ink);
+  padding: 8px 12px;
+  border-radius: 13px;
+  font-size: 0.84rem;
+  line-height: 1.32;
+  box-shadow: 0 8px 22px rgba(18, 10, 4, 0.36);
+  animation: chatNotifSlide 0.22s ease;
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.chat-notif-card:hover {
+  border-color: var(--forest);
+}
+.chat-notif-sender {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: var(--forest);
+  margin-bottom: 1px;
+}
+.chat-notif-text {
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+@keyframes chatNotifSlide {
+  from { opacity: 0; transform: translateX(18px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
 }
 
 .toast-container {

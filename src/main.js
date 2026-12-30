@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=13';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=13';
-import { BeloteEngine } from './engine.js?v=13';
-import { MultiplayerManager } from './network.js?v=13';
-import { sound } from './sound.js?v=13';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=13';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=13';
+} from './constants.js?v=14';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=14';
+import { BeloteEngine } from './engine.js?v=14';
+import { MultiplayerManager } from './network.js?v=14';
+import { sound } from './sound.js?v=14';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=14';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=14';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=13';
+} from './storage.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 
@@ -77,6 +77,7 @@ const appState = {
   lastLocalBanterText: '',
   lastLocalBanterTs: 0,
   lastSlipperAt: 0,
+  unreadChatCount: 0,
 };
 
 let engine = null;
@@ -89,7 +90,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=13');
+    const mod = await import('./scene3d.js?v=14');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
@@ -167,9 +168,16 @@ const net = new MultiplayerManager({
   },
   onChat: (payload) => {
     appendChatMessage(payload);
-    if (!payload.system && $('chat-drawer').classList.contains('hidden')) {
-      $('chat-unread-dot')?.classList.remove('hidden');
-      showToast(`💬 ${payload.name}: ${payload.text}`);
+    const drawerClosed = $('chat-drawer').classList.contains('hidden');
+    if (!payload.system && drawerClosed) {
+      const isFromMe =
+        (net.mySeat >= 0 && payload.seat === net.mySeat) ||
+        (net.mySeat === -1 && payload.name === `👀 ${net.myName}`);
+      if (!isFromMe) {
+        incrementUnreadChat();
+        sound.chatNotify();
+      }
+      showChatNotification(payload.name, payload.text);
     }
   },
   onStatus: (msg) => {
@@ -235,7 +243,7 @@ const net = new MultiplayerManager({
 });
 
 /* ==================== HELPERS ==================== */
-function showToast(text) {
+function showToast(text, durationMs = 3400) {
   const container = $('toast-container');
   const el = document.createElement('div');
   el.className = 'toast';
@@ -245,7 +253,74 @@ function showToast(text) {
     el.style.opacity = '0';
     el.style.transition = 'opacity 0.25s ease';
     setTimeout(() => el.remove(), 260);
-  }, 2600);
+  }, durationMs);
+}
+
+function updateUnreadChatBadge() {
+  const badge = $('chat-unread-dot');
+  const btn = $('btn-chat-toggle');
+  if (!badge || !btn) return;
+  const count = appState.unreadChatCount || 0;
+  if (count > 0) {
+    badge.textContent = count > 9 ? '9+' : String(count);
+    badge.classList.remove('hidden');
+    btn.classList.add('has-unread');
+  } else {
+    badge.classList.add('hidden');
+    btn.classList.remove('has-unread');
+  }
+}
+
+function incrementUnreadChat() {
+  appState.unreadChatCount = (appState.unreadChatCount || 0) + 1;
+  updateUnreadChatBadge();
+}
+
+function clearUnreadChat() {
+  appState.unreadChatCount = 0;
+  updateUnreadChatBadge();
+  const stack = $('chat-notif-stack');
+  if (stack) stack.innerHTML = '';
+}
+
+function showChatNotification(senderName, text) {
+  const stack = $('chat-notif-stack');
+  if (!stack) return;
+
+  // Keep at most 4 stacked chat cards so they never flood the screen
+  while (stack.children.length >= 4) {
+    stack.firstElementChild?.remove();
+  }
+
+  const card = document.createElement('div');
+  card.className = 'chat-notif-card';
+  card.title = 'Кликни, за да отвориш чата';
+
+  const sender = document.createElement('span');
+  sender.className = 'chat-notif-sender';
+  sender.textContent = `💬 ${senderName || 'Играч'}`;
+
+  const body = document.createElement('span');
+  body.className = 'chat-notif-text';
+  body.textContent = text;
+
+  card.appendChild(sender);
+  card.appendChild(body);
+  card.addEventListener('click', () => {
+    $('chat-drawer').classList.remove('hidden');
+    clearUnreadChat();
+    const list = $('chat-messages');
+    if (list) list.scrollTop = list.scrollHeight;
+  });
+
+  stack.appendChild(card);
+
+  // Stay readable for 6.5 seconds before gently fading out!
+  setTimeout(() => {
+    card.style.opacity = '0';
+    card.style.transform = 'translateX(14px)';
+    setTimeout(() => card.remove(), 320);
+  }, 6500);
 }
 
 function setMenuStatus(msg, type = 'ok') {
@@ -997,7 +1072,7 @@ function showBanterBubble(absSeat, text, kind = 'praise') {
   appState.banterTimers[rel] = setTimeout(() => {
     el.classList.add('hidden');
     appState.banterTimers[rel] = null;
-  }, 3600);
+  }, 4600);
 }
 
 function handleIncomingBanter(payload) {
@@ -2296,7 +2371,7 @@ function initUI() {
     const drawer = $('chat-drawer');
     drawer.classList.toggle('hidden');
     if (!drawer.classList.contains('hidden')) {
-      $('chat-unread-dot')?.classList.add('hidden');
+      clearUnreadChat();
       const list = $('chat-messages');
       if (list) list.scrollTop = list.scrollHeight;
     }
@@ -2370,7 +2445,7 @@ function returnToOnlineRoomLobby(lobby, mySeat, byName = '') {
   }
   $('modal-round').classList.add('hidden');
   $('chat-drawer').classList.add('hidden');
-  $('chat-unread-dot')?.classList.add('hidden');
+  clearUnreadChat();
   showScreen('menu');
   switchTab('host');
   renderLobby();
@@ -2425,7 +2500,7 @@ function exitToMenu() {
   $('host-create-box').classList.remove('hidden');
   $('modal-round').classList.add('hidden');
   $('chat-drawer').classList.add('hidden');
-  $('chat-unread-dot')?.classList.add('hidden');
+  clearUnreadChat();
   $('btn-chat-toggle').classList.add('hidden');
   $('spectators-count-pill')?.classList.add('hidden');
   $('spectator-banner')?.classList.add('hidden');

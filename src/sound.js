@@ -256,6 +256,12 @@ class SoundManager {
     gain.connect(ctx.destination);
     src.start(now + 0.04);
   }
+
+  chatNotify() {
+    // Gentle crisp two-tone chat chime
+    this.playTone(660, 0.08, 'sine', 0.07, 0);
+    this.playTone(880, 0.12, 'sine', 0.08, 0.075);
+  }
 }
 
 export const sound = new SoundManager();
