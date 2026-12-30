@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=14';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=14';
-import { BeloteEngine } from './engine.js?v=14';
-import { MultiplayerManager } from './network.js?v=14';
-import { sound } from './sound.js?v=14';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=14';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=14';
+} from './constants.js?v=15';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=15';
+import { BeloteEngine } from './engine.js?v=15';
+import { MultiplayerManager } from './network.js?v=15';
+import { sound } from './sound.js?v=15';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=15';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=15';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=14';
+} from './storage.js?v=15';
 
 const $ = (id) => document.getElementById(id);
 
@@ -90,7 +90,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=14');
+    const mod = await import('./scene3d.js?v=15');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
@@ -168,15 +168,26 @@ const net = new MultiplayerManager({
   },
   onChat: (payload) => {
     appendChatMessage(payload);
+    if (payload.system) return;
+
     const drawerClosed = $('chat-drawer').classList.contains('hidden');
-    if (!payload.system && drawerClosed) {
-      const isFromMe =
-        (net.mySeat >= 0 && payload.seat === net.mySeat) ||
-        (net.mySeat === -1 && payload.name === `👀 ${net.myName}`);
-      if (!isFromMe) {
-        incrementUnreadChat();
-        sound.chatNotify();
+    const isFromMe =
+      (net.mySeat >= 0 && payload.seat === net.mySeat) ||
+      (net.mySeat === -1 && payload.name === `👀 ${net.myName}`);
+
+    if (drawerClosed && !isFromMe) {
+      incrementUnreadChat();
+      sound.chatNotify();
+    }
+
+    // Show each player's chat message directly under THAT speaker's nameplate for 6.5s!
+    if (appState.currentView) {
+      if (typeof payload.seat === 'number' && payload.seat >= 0 && payload.seat <= 3) {
+        showBanterBubble(payload.seat, `💬 ${payload.text}`, 'chat', 6500);
+      } else {
+        showFifthGuyReaction(`💬 ${payload.name}: ${payload.text}`, 6500);
       }
+    } else if (drawerClosed) {
       showChatNotification(payload.name, payload.text);
     }
   },
@@ -977,7 +988,7 @@ function maybeCasualTableSip() {
   if (scene3d) scene3d.animateSip(rel, st.level);
 }
 
-function showFifthGuyReaction(text) {
+function showFifthGuyReaction(text, durationMs = 3400) {
   const el = $('fifth-guy-bubble');
   if (!el) return;
   if (appState.fifthGuyBubbleTimer) clearTimeout(appState.fifthGuyBubbleTimer);
@@ -994,7 +1005,7 @@ function showFifthGuyReaction(text) {
   appState.fifthGuyBubbleTimer = setTimeout(() => {
     el.classList.add('hidden');
     appState.fifthGuyBubbleTimer = null;
-  }, 3000);
+  }, durationMs);
 }
 
 function handleIncomingSlipperThrow(payload) {
@@ -1054,7 +1065,7 @@ function maybeRandomBotSlipperThrow() {
   }, 550);
 }
 
-function showBanterBubble(absSeat, text, kind = 'praise') {
+function showBanterBubble(absSeat, text, kind = 'praise', durationMs = 4600) {
   const viewerSeat = getMyAbsSeat();
   const rel = (absSeat - viewerSeat + 4) % 4;
   const el = $(`banter-bubble-rel-${rel}`);
@@ -1063,7 +1074,14 @@ function showBanterBubble(absSeat, text, kind = 'praise') {
   if (appState.banterTimers[rel]) {
     clearTimeout(appState.banterTimers[rel]);
   }
-  const styleClass = kind === 'roast' ? 'roast' : kind === 'shout' ? 'shout' : 'praise';
+  const styleClass =
+    kind === 'chat'
+      ? 'chat'
+      : kind === 'roast'
+      ? 'roast'
+      : kind === 'shout'
+      ? 'shout'
+      : 'praise';
   const selfClass = rel === 0 ? ' banter-bubble-self' : '';
   el.textContent = text;
   el.className = `banter-bubble${selfClass} ${styleClass}`;
@@ -1072,7 +1090,7 @@ function showBanterBubble(absSeat, text, kind = 'praise') {
   appState.banterTimers[rel] = setTimeout(() => {
     el.classList.add('hidden');
     appState.banterTimers[rel] = null;
-  }, 4600);
+  }, durationMs);
 }
 
 function handleIncomingBanter(payload) {

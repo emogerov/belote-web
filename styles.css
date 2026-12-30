@@ -1430,9 +1430,15 @@ input[type="text"]:focus {
 .banter-bubble.praise { background: var(--forest); color: #fff; }
 .banter-bubble.roast { background: var(--crimson); color: #fff; }
 .banter-bubble.shout { background: var(--brass); color: #fff; }
-.seat-top .banter-bubble { top: 40px; }
-.seat-left .banter-bubble { left: 2px; top: 40px; }
-.seat-right .banter-bubble { right: 2px; top: 40px; }
+.banter-bubble.chat {
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--forest);
+  font-weight: 700;
+}
+.seat-top .banter-bubble { top: 44px; }
+.seat-left .banter-bubble { left: 2px; top: 44px; }
+.seat-right .banter-bubble { right: 2px; top: 44px; }
 
 /* Player's own speech bubble: top-level fixed above cards, bidding panel & callouts! */
 .banter-bubble-self {
