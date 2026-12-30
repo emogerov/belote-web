@@ -71,15 +71,10 @@ export function cardStrength(card, contract) {
 }
 
 export function sortHand(hand, contract = null) {
-  // Alternating black/red suits for visual clarity: spades, hearts, clubs, diamonds
-  const suitVisualOrder = { spades: 0, hearts: 1, clubs: 2, diamonds: 3 };
+  // Alternating red/black suits: diamonds -> clubs -> hearts -> spades
+  const suitVisualOrder = { diamonds: 0, clubs: 1, hearts: 2, spades: 3 };
   return [...hand].sort((a, b) => {
     if (a.suit !== b.suit) {
-      // Put trump suit on the right if suit contract
-      if (contract && SUITS.includes(contract)) {
-        if (a.suit === contract) return 1;
-        if (b.suit === contract) return -1;
-      }
       return suitVisualOrder[a.suit] - suitVisualOrder[b.suit];
     }
     const order = contract

@@ -22,7 +22,7 @@ import {
   canDeclareBelote,
   calculateRoundScore,
   checkMatchWinner,
-} from './rules.js';
+} from './rules.js?v=13';
 import {
   buildBotObservation,
   chooseBotBid,

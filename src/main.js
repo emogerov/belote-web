@@ -17,13 +17,13 @@ import {
   PARTNER_REPLIES_ROAST,
   OPPONENT_REPLIES,
   FIFTH_GUY_REACTIONS,
-} from './constants.js?v=12';
-import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=12';
-import { BeloteEngine } from './engine.js?v=12';
-import { MultiplayerManager } from './network.js?v=12';
-import { sound } from './sound.js?v=12';
-import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=12';
-import { renderAvatarPortraitSVG } from './avatar-preview.js?v=12';
+} from './constants.js?v=13';
+import { teamOf, partnerOf, nextSeat, isTrumpSuit } from './rules.js?v=13';
+import { BeloteEngine } from './engine.js?v=13';
+import { MultiplayerManager } from './network.js?v=13';
+import { sound } from './sound.js?v=13';
+import { renderDrinkGlassSVG, renderChipsSVG, renderSmokeSVG } from './drinks-svg.js?v=13';
+import { renderAvatarPortraitSVG } from './avatar-preview.js?v=13';
 import {
   loadMatchRecords,
   recordMatch,
@@ -34,7 +34,7 @@ import {
   saveSoloProgress,
   loadSoloProgress,
   clearSoloProgress,
-} from './storage.js?v=12';
+} from './storage.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 
@@ -89,7 +89,7 @@ async function ensureScene3D() {
   if (!canvas) return null;
   scene3dLoading = true;
   try {
-    const mod = await import('./scene3d.js?v=12');
+    const mod = await import('./scene3d.js?v=13');
     scene3d = new mod.BeloteScene3D(canvas, {
       onFifthGuyClicked: () => throwSlipperNow(),
       onNotebookClicked: () => openScoresheet(),
