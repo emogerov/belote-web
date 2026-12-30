@@ -21,6 +21,19 @@ function generateClientId() {
   return `bgb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function loadOrCreatePlayerToken() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const existing = localStorage.getItem('bgbelote_player_token');
+      if (existing && existing.length >= 8) return existing;
+      const fresh = `tok_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem('bgbelote_player_token', fresh);
+      return fresh;
+    }
+  } catch {}
+  return `tok_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function brokerForRoomCode(code) {
   const first = String(code || '').toUpperCase()[0];
   return BROKERS.find((b) => b.code === first) || BROKERS[0];
@@ -77,6 +90,7 @@ export class MultiplayerManager {
     this.onError = callbacks.onError || (() => {});
     this.onActionFromGuest = callbacks.onActionFromGuest || (() => {});
     this.onGuestDisconnected = callbacks.onGuestDisconnected || (() => {});
+    this.onGuestRejoined = callbacks.onGuestRejoined || (() => {});
     this.onHostPromoted = callbacks.onHostPromoted || (() => {});
     this.onReturnToLobby = callbacks.onReturnToLobby || (() => {});
     this.onLeaderboardSync = callbacks.onLeaderboardSync || (() => {});
@@ -88,6 +102,7 @@ export class MultiplayerManager {
 
     this.client = null;
     this.clientId = generateClientId();
+    this.playerToken = callbacks.playerToken || loadOrCreatePlayerToken();
     this.role = 'offline'; // 'offline' | 'host' | 'guest'
     this.roomCode = null;
     this.myName = 'Играч';
@@ -98,6 +113,7 @@ export class MultiplayerManager {
     this.lobby = null;
     this.lastEngine = null;
     this.guestHeartbeats = new Map(); // guestId -> lastSeenTs
+    this.disconnectedSeats = new Map(); // seat -> { playerToken, name, avatar, disconnectedAt }
     this.heartbeatTimer = null;
     this.hostPingTimer = null;
     this.lastHostSeen = 0;
@@ -192,9 +208,18 @@ export class MultiplayerManager {
         const oldName = this.myName;
         if (oldSeat >= 0 && this.lobby.seats?.[oldSeat]) {
           const leavingSeatObj = this.lobby.seats[oldSeat];
+          if (this.lobby.started) {
+            this.disconnectedSeats.set(oldSeat, {
+              playerToken: this.playerToken,
+              name: leavingSeatObj.name,
+              avatar: leavingSeatObj.avatar,
+              disconnectedAt: Date.now(),
+            });
+          }
           leavingSeatObj.isBot = true;
           leavingSeatObj.isHost = false;
           leavingSeatObj.peerId = null;
+          leavingSeatObj.playerToken = null;
           leavingSeatObj.ready = false;
           leavingSeatObj.name = DEFAULT_BOT_NAMES[oldSeat];
           leavingSeatObj.avatar = DEFAULT_BOT_AVATARS[oldSeat];
@@ -226,6 +251,7 @@ export class MultiplayerManager {
             oldHostName: oldName,
             lobby: this.lobby,
             engineState,
+            disconnectedSeats: [...this.disconnectedSeats.entries()],
           });
         }
       } else if (this.role === 'guest') {
@@ -240,6 +266,7 @@ export class MultiplayerManager {
       this.client = null;
     }
     this.guestHeartbeats.clear();
+    this.disconnectedSeats.clear();
     this.role = 'offline';
     this.roomCode = null;
     this.lobby = null;
@@ -405,13 +432,29 @@ export class MultiplayerManager {
     }, 6000);
   }
 
-  promoteSelfToHost(lobby, seat, engineState = null, oldHostSeat = 0, oldHostName = 'Домакин') {
+  promoteSelfToHost(
+    lobby,
+    seat,
+    engineState = null,
+    oldHostSeat = 0,
+    oldHostName = 'Домакин',
+    disconnectedEntries = []
+  ) {
     if (!this.client || !this.roomCode) return;
     this.role = 'host';
     this.mySeat = seat;
     this.lobby = lobby;
     if (!Array.isArray(this.lobby.spectators)) this.lobby.spectators = [];
     this._guestJoinSettler = null;
+
+    this.disconnectedSeats.clear();
+    if (Array.isArray(disconnectedEntries)) {
+      for (const [s, info] of disconnectedEntries) {
+        if (typeof s === 'number' && info) {
+          this.disconnectedSeats.set(s, info);
+        }
+      }
+    }
 
     const now = Date.now();
     this.guestHeartbeats.clear();
@@ -482,10 +525,10 @@ export class MultiplayerManager {
       started: false,
       spectators: [],
       seats: [
-        { seat: 0, name: this.myName, isBot: false, isHost: true, ready: false, peerId: this.clientId, avatar: this.myAvatar },
-        { seat: 1, name: DEFAULT_BOT_NAMES[1], isBot: true, isHost: false, ready: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[1] },
-        { seat: 2, name: DEFAULT_BOT_NAMES[2], isBot: true, isHost: false, ready: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[2] },
-        { seat: 3, name: DEFAULT_BOT_NAMES[3], isBot: true, isHost: false, ready: false, peerId: null, avatar: DEFAULT_BOT_AVATARS[3] },
+        { seat: 0, name: this.myName, isBot: false, isHost: true, ready: false, peerId: this.clientId, playerToken: this.playerToken, avatar: this.myAvatar },
+        { seat: 1, name: DEFAULT_BOT_NAMES[1], isBot: true, isHost: false, ready: false, peerId: null, playerToken: null, avatar: DEFAULT_BOT_AVATARS[1] },
+        { seat: 2, name: DEFAULT_BOT_NAMES[2], isBot: true, isHost: false, ready: false, peerId: null, playerToken: null, avatar: DEFAULT_BOT_AVATARS[2] },
+        { seat: 3, name: DEFAULT_BOT_NAMES[3], isBot: true, isHost: false, ready: false, peerId: null, playerToken: null, avatar: DEFAULT_BOT_AVATARS[3] },
       ],
     };
 
@@ -506,9 +549,18 @@ export class MultiplayerManager {
     if (seatObj) {
       const leftName = seatObj.name;
       const botName = DEFAULT_BOT_NAMES[seatObj.seat];
+      if (this.lobby.started) {
+        this.disconnectedSeats.set(seatObj.seat, {
+          playerToken: seatObj.playerToken || null,
+          name: leftName,
+          avatar: seatObj.avatar,
+          disconnectedAt: Date.now(),
+        });
+      }
       seatObj.isBot = true;
       seatObj.isHost = false;
       seatObj.peerId = null;
+      seatObj.playerToken = null;
       seatObj.ready = false;
       seatObj.name = botName;
       seatObj.avatar = DEFAULT_BOT_AVATARS[seatObj.seat];
@@ -559,7 +611,13 @@ export class MultiplayerManager {
     }
 
     if (msg.type === 'join') {
-      // Allow same client to resync cleanly if reconnected!
+      const guestName = (msg.name || 'Гост').trim().slice(0, 18);
+      const guestAvatar = msg.avatar || { ...DEFAULT_USER_AVATAR };
+      const incomingToken = typeof msg.playerToken === 'string' && msg.playerToken.length >= 6
+        ? msg.playerToken
+        : null;
+
+      // 1) Same live clientId reconnecting -> resync seat cleanly
       const alreadySeated = this.lobby.seats.find((s) => s.peerId === guestId);
       if (alreadySeated) {
         this.publishJson(this.topicPrivate(guestId), {
@@ -575,6 +633,101 @@ export class MultiplayerManager {
           });
         }
         return;
+      }
+
+      // 2) Same player device reloaded BEFORE timeout expired (exact playerToken match ONLY!)
+      //    Never touches any other player's seat!
+      const sameDeviceSeat = incomingToken
+        ? this.lobby.seats.find(
+            (s) => !s.isBot && !s.isHost && s.playerToken && s.playerToken === incomingToken
+          )
+        : null;
+      if (sameDeviceSeat) {
+        if (sameDeviceSeat.peerId) {
+          this.guestHeartbeats.delete(sameDeviceSeat.peerId);
+        }
+        sameDeviceSeat.peerId = guestId;
+        sameDeviceSeat.name = guestName;
+        sameDeviceSeat.avatar = guestAvatar;
+        this.guestHeartbeats.set(guestId, Date.now());
+
+        this.publishJson(this.topicPrivate(guestId), {
+          type: 'joined',
+          seat: sameDeviceSeat.seat,
+          isSpectator: false,
+          rejoined: true,
+          lobby: this.lobby,
+        });
+        this.broadcastLobby();
+        if (this.lastEngine && this.lobby.started) {
+          this.onGuestRejoined(sameDeviceSeat.seat, guestName, guestAvatar, guestId);
+          this.publishJson(this.topicPrivate(guestId), {
+            type: 'game_view',
+            view: this.lastEngine.getPlayerView(sameDeviceSeat.seat),
+          });
+        }
+        return;
+      }
+
+      // 3) Mid-game safe REJOIN into a temporarily bot-controlled disconnected seat!
+      //    STRICT SAFETY: ONLY seats where `isBot === true` can ever be reclaimed — NEVER kicks any live human!
+      if (this.lobby.started && !msg.asSpectator && this.disconnectedSeats.size > 0) {
+        let reclaimSeatIdx = null;
+        if (incomingToken) {
+          for (const [seatIdx, info] of this.disconnectedSeats.entries()) {
+            const seatObj = this.lobby.seats[seatIdx];
+            if (seatObj && seatObj.isBot && info.playerToken && info.playerToken === incomingToken) {
+              reclaimSeatIdx = seatIdx;
+              break;
+            }
+          }
+        }
+        if (reclaimSeatIdx === null) {
+          const normName = guestName.toLowerCase();
+          for (const [seatIdx, info] of this.disconnectedSeats.entries()) {
+            const seatObj = this.lobby.seats[seatIdx];
+            if (seatObj && seatObj.isBot && String(info.name || '').toLowerCase() === normName) {
+              reclaimSeatIdx = seatIdx;
+              break;
+            }
+          }
+        }
+
+        if (reclaimSeatIdx !== null) {
+          const seatObj = this.lobby.seats[reclaimSeatIdx];
+          this.disconnectedSeats.delete(reclaimSeatIdx);
+          this.lobby.spectators = this.lobby.spectators.filter((sp) => sp.peerId !== guestId);
+
+          seatObj.isBot = false;
+          seatObj.isHost = false;
+          seatObj.peerId = guestId;
+          seatObj.playerToken = incomingToken;
+          seatObj.name = guestName;
+          seatObj.avatar = guestAvatar;
+
+          this.publishJson(this.topicPrivate(guestId), {
+            type: 'joined',
+            seat: seatObj.seat,
+            isSpectator: false,
+            rejoined: true,
+            lobby: this.lobby,
+          });
+          this.broadcastLobby();
+          this.onGuestRejoined(seatObj.seat, guestName, guestAvatar, guestId);
+          if (this.lastEngine) {
+            this.publishJson(this.topicPrivate(guestId), {
+              type: 'game_view',
+              view: this.lastEngine.getPlayerView(seatObj.seat),
+            });
+          }
+          this.broadcastChat({
+            seat: seatObj.seat,
+            name: guestName,
+            text: 'се върна на мястото си!',
+            system: true,
+          });
+          return;
+        }
       }
 
       const alreadySpec = this.lobby.spectators.find((sp) => sp.peerId === guestId);
@@ -594,8 +747,6 @@ export class MultiplayerManager {
         return;
       }
 
-      const guestName = (msg.name || 'Гост').trim().slice(0, 18);
-      const guestAvatar = msg.avatar || { ...DEFAULT_USER_AVATAR };
       const freeSeat = !this.lobby.started && !msg.asSpectator
         ? this.lobby.seats.find((s) => s.isBot)
         : null;
@@ -605,6 +756,7 @@ export class MultiplayerManager {
         freeSeat.isHost = false;
         freeSeat.ready = false;
         freeSeat.peerId = guestId;
+        freeSeat.playerToken = incomingToken;
         freeSeat.name = guestName;
         freeSeat.avatar = guestAvatar;
 
@@ -769,7 +921,8 @@ export class MultiplayerManager {
           msg.newHostSeat,
           msg.engineState || null,
           msg.oldHostSeat,
-          msg.oldHostName
+          msg.oldHostName,
+          msg.disconnectedSeats || []
         );
       } else {
         const newHostObj =
@@ -883,6 +1036,7 @@ export class MultiplayerManager {
 
     const specEntry = {
       peerId: src.peerId,
+      playerToken: src.playerToken || null,
       name: src.name,
       avatar: src.avatar,
       isHost: Boolean(src.isHost),
@@ -894,6 +1048,7 @@ export class MultiplayerManager {
     src.isHost = false;
     src.ready = false;
     src.peerId = null;
+    src.playerToken = null;
     src.avatar = DEFAULT_BOT_AVATARS[seat];
 
     if (specEntry.isHost) {
@@ -923,6 +1078,7 @@ export class MultiplayerManager {
     dst.isHost = Boolean(spec.isHost);
     dst.ready = false;
     dst.peerId = spec.peerId;
+    dst.playerToken = spec.playerToken || null;
     dst.avatar = spec.avatar || { ...DEFAULT_USER_AVATAR };
 
     if (dst.isHost) {
@@ -951,6 +1107,7 @@ export class MultiplayerManager {
     if (this.role !== 'host' || !this.lobby) return;
     this.lobby.started = false;
     this.lastEngine = null;
+    this.disconnectedSeats.clear();
     for (const s of this.lobby.seats) {
       s.ready = false;
     }
@@ -992,6 +1149,7 @@ export class MultiplayerManager {
       dst.isHost = src.isHost;
       dst.ready = Boolean(src.ready);
       dst.peerId = src.peerId;
+      dst.playerToken = src.playerToken || null;
       dst.avatar = src.avatar;
 
       src.name = DEFAULT_BOT_NAMES[fromSeat];
@@ -999,6 +1157,7 @@ export class MultiplayerManager {
       src.isHost = false;
       src.ready = false;
       src.peerId = null;
+      src.playerToken = null;
       src.avatar = DEFAULT_BOT_AVATARS[fromSeat];
 
       if (dst.isHost) {
@@ -1017,18 +1176,21 @@ export class MultiplayerManager {
         name: dst.name,
         isHost: dst.isHost,
         peerId: dst.peerId,
+        playerToken: dst.playerToken || null,
         avatar: dst.avatar,
       };
 
       dst.name = src.name;
       dst.isHost = src.isHost;
       dst.peerId = src.peerId;
+      dst.playerToken = src.playerToken || null;
       dst.avatar = src.avatar;
       dst.ready = false;
 
       src.name = prevDst.name;
       src.isHost = prevDst.isHost;
       src.peerId = prevDst.peerId;
+      src.playerToken = prevDst.playerToken;
       src.avatar = prevDst.avatar;
       src.ready = false;
 
@@ -1287,6 +1449,7 @@ export class MultiplayerManager {
         this.publishJson(this.topicToHost(), {
           type: 'join',
           from: this.clientId,
+          playerToken: this.playerToken,
           name: this.myName,
           avatar: this.myAvatar,
           asSpectator: Boolean(options.asSpectator),

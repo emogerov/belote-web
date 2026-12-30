@@ -357,3 +357,136 @@ test('Multiplayer (MQTT): Spectator mode (5th player in 4/4 room, mid-game spect
   p0.destroy();
   delete globalThis.window;
 });
+
+test('Multiplayer (MQTT): Safe mid-game rejoin (reclaims own disconnected seat, NEVER kicks active players, works even after host migration)', async () => {
+  const { BeloteEngine } = await import('../src/engine.js');
+  globalThis.window = {
+    mqtt: createMockMqtt(),
+    location: { href: 'https://emogerov.github.io/belote-web/' },
+  };
+
+  let eng = null;
+  let rejoinedSeat = null;
+  let dobrinRejoinView = null;
+  let intruderView = null;
+
+  const host = new MultiplayerManager({
+    playerToken: 'tok_host_pc',
+    onGuestDisconnected: (seat, _leftName, botName) => {
+      if (eng) eng.setSeatAsBot(seat, botName);
+    },
+    onGuestRejoined: (seat, name, avatar, peerId) => {
+      rejoinedSeat = seat;
+      if (eng) {
+        eng.setSeatAsHuman(seat, { name, peerId, avatar });
+        host.broadcastGameState(eng);
+      }
+    },
+  });
+  const dobrin = new MultiplayerManager({ playerToken: 'tok_dobrin_phone' });
+  const ivan = new MultiplayerManager({
+    playerToken: 'tok_ivan_phone',
+    onHostPromoted: ({ engineState }) => {
+      if (engineState) {
+        eng = new BeloteEngine({ fastMode: true });
+        eng.restoreState(engineState);
+        ivan.lastEngine = eng;
+      }
+    },
+    onGuestRejoined: (seat, name, avatar, peerId) => {
+      if (eng) {
+        eng.setSeatAsHuman(seat, { name, peerId, avatar });
+        ivan.broadcastGameState(eng);
+      }
+    },
+  });
+
+  const { roomCode } = await host.createRoom('Емо');
+  await dobrin.joinRoom(roomCode, 'Добрин'); // seat 1
+  await ivan.joinRoom(roomCode, 'Иван'); // seat 2
+  await new Promise((r) => setTimeout(r, 30));
+
+  // Start live match
+  eng = new BeloteEngine({ fastMode: true });
+  host.lobby.started = true;
+  eng.startMatch({ seats: host.lobby.seats });
+  host.broadcastGameState(eng);
+  await new Promise((r) => setTimeout(r, 30));
+
+  // 1) Intruder joins mid-game using ACTIVE player's name ("Иван") with a different token -> MUST NOT kick Иван!
+  const intruder = new MultiplayerManager({
+    playerToken: 'tok_stranger_99',
+    onGameView: (v) => {
+      intruderView = v;
+    },
+  });
+  const jIntruder = await intruder.joinRoom(roomCode, 'Иван');
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(jIntruder.seat, -1, 'Stranger must become spectator, NEVER kick active Иван');
+  assert.equal(jIntruder.isSpectator, true);
+  assert.equal(host.lobby.seats[2].peerId, ivan.clientId, 'Иван stays seated untouched');
+  assert.deepEqual(intruderView.myHand, [], 'Stranger gets zero private cards');
+
+  // 2) Добрин leaves mid-game -> bot temporarily takes seat 1 -> Добрин rejoins on a reloaded session!
+  dobrin.destroy();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(host.lobby.seats[1].isBot, true);
+  assert.equal(eng.state.seats[1].isBot, true);
+
+  const dobrinReloaded = new MultiplayerManager({
+    playerToken: 'tok_dobrin_phone',
+    onGameView: (v) => {
+      dobrinRejoinView = v;
+    },
+  });
+  const jRejoin = await dobrinReloaded.joinRoom(roomCode, 'Добрин');
+  await new Promise((r) => setTimeout(r, 40));
+
+  assert.equal(jRejoin.seat, 1, 'Добрин should reclaim his exact seat 1');
+  assert.equal(jRejoin.isSpectator, false);
+  assert.equal(rejoinedSeat, 1);
+  assert.equal(host.lobby.seats[1].isBot, false);
+  assert.equal(eng.state.seats[1].isBot, false);
+  assert.ok(dobrinRejoinView && dobrinRejoinView.myHand.length >= 5, 'Добрин immediately gets his live hand back');
+
+  // 3) Host leaves mid-game -> Добрин/Иван takes over Host -> Old Host rejoins from Phone with same name & reclaims seat 0!
+  // Let's make Иван seat 1 next by having dobrinReloaded leave? Even simpler: host leaves, dobrinReloaded (seat 1) is next!
+  // Re-attach promotion handler on dobrinReloaded so it restores engine cleanly
+  dobrinReloaded.onHostPromoted = ({ engineState }) => {
+    if (engineState) {
+      eng = new BeloteEngine({ fastMode: true });
+      eng.restoreState(engineState);
+      dobrinReloaded.lastEngine = eng;
+    }
+  };
+  dobrinReloaded.onGuestRejoined = (seat, name, avatar, peerId) => {
+    if (eng) {
+      eng.setSeatAsHuman(seat, { name, peerId, avatar });
+      dobrinReloaded.broadcastGameState(eng);
+    }
+  };
+
+  host.destroy();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(dobrinReloaded.role, 'host');
+  assert.equal(dobrinReloaded.lobby.seats[0].isBot, true);
+
+  let emoPhoneView = null;
+  const emoPhone = new MultiplayerManager({
+    playerToken: 'tok_emo_different_phone',
+    onGameView: (v) => {
+      emoPhoneView = v;
+    },
+  });
+  const jEmo = await emoPhone.joinRoom(roomCode, 'Емо');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(jEmo.seat, 0, 'Old host Емо rejoins from Phone and reclaims seat 0');
+  assert.equal(jEmo.isSpectator, false);
+  assert.ok(emoPhoneView && emoPhoneView.myHand.length >= 5);
+
+  emoPhone.destroy();
+  intruder.destroy();
+  ivan.destroy();
+  dobrinReloaded.destroy();
+  delete globalThis.window;
+});

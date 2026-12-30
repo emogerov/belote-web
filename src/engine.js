@@ -181,6 +181,24 @@ export class BeloteEngine {
     this.maybeTriggerBot();
   }
 
+  setSeatAsHuman(seat, { name, peerId = null, avatar = null } = {}) {
+    if (!this.state || !this.state.seats[seat]) return false;
+    const st = this.state.seats[seat];
+    st.isBot = false;
+    if (name) st.name = name;
+    st.peerId = peerId;
+    if (avatar) st.avatar = avatar;
+    // If it happens to be this seat's turn and a bot move was pending, cancel bot timer so human plays!
+    if (
+      (this.state.phase === 'bidding' || this.state.phase === 'playing') &&
+      this.state.currentSeat === seat
+    ) {
+      this.clearTimers();
+    }
+    this.emitState();
+    return true;
+  }
+
   restoreState(snapshot) {
     if (!snapshot) return;
     this.clearTimers();
